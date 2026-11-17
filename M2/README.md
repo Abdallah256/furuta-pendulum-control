@@ -1,48 +1,56 @@
-# Furuta pendulum – Milestone 1 & 2 (MATLAB / Simulink / Simscape)
+# Furuta pendulum – Milestones 1 & 2 (simple version, V1.5)
 
-Run `run_all` in MATLAB (R2025b; needs Control System, Symbolic Math, Simulink,
-Simscape Multibody, Robust Control). Everything is regenerated, including the two
-`.slx` models and all figures in `figures/`.
+Open MATLAB in this folder and run **`M1_model.m`**, then **`M2_control.m`**, one section at a time (Ctrl+Enter).
 
-**`furuta_params.m` holds placeholder parameters – replace them with the
-identified values of the real rig, then run `run_all` again.** Controller gains
-are recomputed (pole placement, LQR) but the PID gains in `furuta_controllers.m`
-are hand-tuned numbers and must be re-tuned if the parameters change a lot.
+## Files (in the order you explain them)
 
-## Model
-
-State `x = [θ0, θ0', θ1, θ1']`, input `u = τ`, output `y = [θ0, θ1]`, θ1 = 0 upright
-(TA Sheet 2 – Q4 model):
-
-    I0·θ0'' + m1·L0·l1·θ1'' = τ
-    m1·L0·l1·θ0'' + (J1 + m1·l1²)·θ1'' − m1·g·l1·θ1 = 0
-
-`I0 = J0 + m1·L0²` is the total inertia about the motor axis. With
-`Δ = I0·(J1 + m1·l1²) − (m1·L0·l1)²`:
-
-    a23 = −m1²·g·L0·l1² / Δ      a43 = I0·m1·g·l1 / Δ
-    b2  = (J1 + m1·l1²) / Δ      b4  = −m1·L0·l1 / Δ
-
-(The a23 and a43 printed on the TA slide do not follow from the slide's own
-equations of motion; `M1_derive_model.m` proves the expressions above.)
-
-## Files
-
-| File | Purpose |
+| File | What it is |
 |---|---|
-| `furuta_params.m` | physical parameters (single source of truth) |
-| `furuta_nonlinear.m` | nonlinear Euler-Lagrange equations of motion |
-| `furuta_linear.m` | linearised A, B, C, D (upright = TA model, or hanging) |
-| `furuta_controllers.m` | PID, pole-placement and LQR gains |
-| `furuta_sim_closed_loop.m`, `furuta_metrics.m` | nonlinear closed-loop simulation and performance metrics |
-| `build_furuta_models.m`, `furuta_init.m` | generate / initialise the Simulink models |
-| **Milestone 1** | |
-| `M1_derive_model.m` | symbolic Lagrange derivation, linearisation, checks |
-| `M1_open_loop_validation.m` | Simscape vs equations vs linear model, open loop |
-| `Furuta_M1_OpenLoop.slx` | the three plants side by side |
-| **Milestone 2** | |
-| `M2_stability_analysis.m` | equilibria, eigenvalues, controllability, observability |
-| `M2_controller_design.m` | the three designs, closed-loop poles, margins |
-| `M2_simulation_compare.m` | tests, metric tables (CSV), robustness |
-| `M2_simulink_validation.m` | the three controllers on the Simscape plant |
-| `Furuta_M2_ClosedLoop.slx` | closed loop, `ctrlSel` = 1 PID, 2 pole placement, 3 LQR |
+| `params.m` | Physical parameters. **These are placeholders. Replace them with the real rig values.** |
+| `linear_model.m` | The TA's state-space model (A, B, C, D). |
+| `furuta_eom.m` | The full nonlinear equations from Lagrange. |
+| `Furuta_OpenLoop.slx` | The Simscape plant (arm, pendulum, two joints) driven by the motor torque. |
+| `M1_model.m` | **Milestone 1:** eigenvalues, and Simscape vs equations vs linear model. |
+| `controllers.m` | Design of the PID, pole-placement and LQR controllers. |
+| `Furuta_ClosedLoop.slx` | The Simscape plant plus the controllers. `ctrl` = 1 runs the PID, `ctrl` = 2 runs `u = -K*x`. |
+| `M2_control.m` | **Milestone 2:** stability, controllability, poles, the three simulations and a results table. |
+| `setup_workspace.m` | Sets the variables the .slx models need. It runs automatically when a model is opened. |
+| `tools/make_models.m` | Rebuilds the .slx files. You don't need to present it. |
+
+## Model (TA Sheet 2, Q4)
+
+State `x = [θ0, θ0', θ1, θ1']`. Input `τ`. θ1 = 0 means the pendulum is upright.
+
+    I0·θ0'' + h·θ1''             = τ          I0 = J0 + m1·L0²
+    h·θ0''  + Jp·θ1'' − m1·g·l1·θ1 = 0          Jp = J1 + m1·l1²,  h = m1·L0·l1
+
+Solve the 2×2 system for θ0'' and θ1''. With Δ = I0·Jp − h²:
+
+    a23 = −h·m1·g·l1/Δ    a43 = I0·m1·g·l1/Δ    b2 = Jp/Δ    b4 = −h/Δ
+
+The b2 and b4 on the TA slide are correct. The a23 and a43 on the slide do not follow from the slide's own equations, so we use the values above.
+
+## The story for the TA
+
+**Milestone 1**
+1. The open-loop poles are 0, 0 and ±11.4 rad/s. The pole at +11.4 means the upright position is unstable.
+2. Test 1 (free swing about the hanging position): the Simscape model and our equations agree to about 1e-5 rad. This shows the equations are correct.
+3. Test 2 (pendulum falls from 2°): the linear model matches the nonlinear model while the angle is small, then drifts away. This shows the linearisation is valid near upright.
+
+**Milestone 2**
+1. The system is unstable, but controllable (rank 4) and observable (rank 4).
+2. **PID** acts on θ1 only. The pendulum row is `θ1'' = a43·θ1 + b4·τ`. With PID the closed loop is a 3rd-order polynomial. We chose poles −8±8j and −10, and solved for Kp, Ki and Kd by hand.
+3. **Pole placement** uses all 4 states, `u = −Kx`, `place()`. The dominant poles −5±5j give ζ = 0.707 and Ts ≈ 0.8 s. The poles at −15 and −18 are fast so they don't affect the response.
+4. **LQR** uses Bryson's rule: weight = 1/(largest allowed value)². The limits are arm 15°, pendulum 10° and torque 0.2 N·m.
+5. Test: the pendulum is released 10° from upright on the Simscape model, with the torque limited to 0.2 N·m.
+
+| | Settling (s) | Pendulum swings past 0 (°) | Max arm (°) | Final arm (°) | Peak τ (N·m) |
+|---|---|---|---|---|---|
+| PID | 0.57 | 3.4 | 30.4 | 30.4 (still drifting) | 0.07 |
+| Pole placement | 0.92 | 6.1 | 18.4 | 0 | 0.16 |
+| LQR | 0.88 | 7.0 | 16.9 | 0 | 0.20 (hits the limit briefly) |
+
+**Conclusion:**
+- PID balances the pendulum fastest, but it cannot see the arm, so the arm drifts away.
+- State feedback (pole placement and LQR) controls the arm and the pendulum together.
+- LQR picks the gains from physical limits instead of guessed poles.
