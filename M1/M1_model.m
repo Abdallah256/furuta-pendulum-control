@@ -2,10 +2,11 @@
 %  Run section by section (Ctrl+Enter).
 %
 %  Three versions of the same plant:
-%    1) Simscape Multibody model  (Furuta_OpenLoop.slx, built from bodies and joints)
+%    1) Simscape Multibody model  (Furuta_OpenLoop.slx, CAD meshes + inertias from cad/furuta.urdf)
 %    2) Nonlinear equations       (furuta_eom.m, from Lagrange)
 %    3) Linear TA model           (linear_model.m, valid near upright)
-%  If 1 and 2 agree, our equations are right. If 3 agrees with 2 for small
+%  If 1 and 2 agree, our equations are right (Simscape uses the full 3D CAD
+%  bodies, the equations a thin-rod pendulum, so expect ~1e-3 rad). If 3 agrees with 2 for small
 %  angles, the TA linear model is right and can be used for control design.
 
 clear; close all; clc;
@@ -16,8 +17,8 @@ if ~isfolder('figures'), mkdir('figures'); end
 %% 1) Linear state-space model (TA model) and its eigenvalues
 [A, B, C, D] = linear_model(p)
 open_loop_poles = eig(A)
-% -> 0, 0, +11.4, -11.4 rad/s : the pole at +11.4 means the upright
-%    pendulum is UNSTABLE (it falls with time constant 1/11.4 = 0.09 s)
+% -> 0, 0, +11.6, -11.6 rad/s : the pole at +11.6 means the upright
+%    pendulum is UNSTABLE (it falls with time constant 1/11.6 = 0.09 s)
 
 %% 2) Test 1: free swing about the hanging position (Simscape vs equations)
 x0 = [0; 0; pi - deg2rad(30); 0];          % hanging (theta1 = 180 deg), pushed 30 deg
@@ -57,6 +58,7 @@ t = linspace(0, tEnd, 401).';
 
 in  = Simulink.SimulationInput('Furuta_OpenLoop');
 in  = in.setVariable('x0', x0).setVariable('tau_in', 0);
+in  = in.setModelParameter('SimMechanicsOpenEditorOnUpdate', 'off');   % no 3D window here
 in  = in.setModelParameter('StopTime', num2str(tEnd));
 out = sim(in);
 [ts, iu] = unique(out.tout);
