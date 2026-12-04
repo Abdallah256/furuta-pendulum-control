@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Furuta pendulum - corrected version of the SolidWorks export (body.urdf).
+     Materials: base and arm 3D printed in PLA (1240 kg/m^3), pendulum rod aluminium (2700 kg/m^3).
+     The export had no material (default 1000 kg/m^3), so the masses and inertias of body.urdf
+     are multiplied by 1.24 (base_link, L1) and 2.70 (L2); centres of mass are unchanged.
+     Fixes:
+       1) both joints were "fixed" with axis 0 0 0 (the exporter failed to create them)
+          -> now "continuous" joints with the correct axes
+       2) the pendulum L2 was attached to base_link -> now attached to the arm L1
+       3) the pendulum joint origin is the pivot hole of L2, expressed in the arm frame,
+          with rpy 0 0 0 so that joint angle 0 = pendulum UPRIGHT (TA convention)
+     Frames: base z = vertical (up).  Arm L1: motor axis = L1 y axis, arm points along -z.
+             Pendulum L2: origin = pivot hole, y = along the pendulum, z = pivot axis. -->
+<robot name="furuta">
+  <link name="base_link">
+    <inertial>
+      <origin xyz="-2.28685422439082E-05 0.0623358266992128 -0.00677415904628131" rpy="0 0 0" />
+      <mass value="0.378625062" />
+      <inertia ixx="0.0007269511056" ixy="-4.663582567e-11" ixz="-4.65223566e-09"
+               iyy="0.001028794007" iyz="-9.323206527e-06" izz="0.000759204227" />
+    </inertial>
+    <visual>
+      <geometry><mesh filename="meshes/base_link.STL" /></geometry>
+      <material name="base"><color rgba="0.96 0.96 0.96 1" /></material>
+    </visual>
+  </link>
+
+  <link name="L1">
+    <inertial>
+      <origin xyz="8.39620245184081E-07 0.00725386213915988 -0.0514268053046797" rpy="0 0 0" />
+      <mass value="0.1153319682" />
+      <inertia ixx="7.126717568e-05" ixy="7.527136121e-10" ixz="-1.149823422e-09"
+               iyy="7.426980045e-05" iyz="6.46429651e-06" izz="2.348580203e-05" />
+    </inertial>
+    <visual>
+      <geometry><mesh filename="meshes/L1.STL" /></geometry>
+      <material name="arm"><color rgba="0.2 0.4 0.8 1" /></material>
+    </visual>
+  </link>
+
+  <link name="L2">
+    <inertial>
+      <origin xyz="-3.88180056257945E-05 0.0498505246691896 0.00749999706702691" rpy="0 0 0" />
+      <mass value="0.01194485564" />
+      <inertia ixx="2.011979221e-05" ixy="-2.311374751e-08" ixz="2.700432338e-13"
+               iyy="1.248293859e-07" iyz="-1.768176579e-12" izz="2.009482356e-05" />
+    </inertial>
+    <visual>
+      <geometry><mesh filename="meshes/L2.STL" /></geometry>
+      <material name="pendulum"><color rgba="0.85 0.2 0.2 1" /></material>
+    </visual>
+  </link>
+
+  <!-- motor: theta0, about the vertical axis (= L1 y axis) -->
+  <joint name="theta0" type="continuous">
+    <parent link="base_link" />
+    <child link="L1" />
+    <origin xyz="0 0 0.141" rpy="1.5708 0 0.83085" />
+    <axis xyz="0 1 0" />
+  </joint>
+
+  <!-- pendulum: theta1, about the arm's long axis (= L1 z axis), 0 = upright -->
+  <joint name="theta1" type="continuous">
+    <parent link="L1" />
+    <child link="L2" />
+    <origin xyz="0 0.016490 -0.101801" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+  </joint>
+</robot>

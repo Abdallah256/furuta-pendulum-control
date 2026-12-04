@@ -13,12 +13,12 @@ sim_time  = 10;                          % length of each run [s]
 x0 = [0; 0; deg2rad(start_deg); 0];
 set_param('Furuta_ClosedLoop', 'StopTime', num2str(sim_time));
 
-%% 1) PID on theta1: balances the pendulum, but the arm drifts away
+%% 1) Cascade PID (PID on theta1 + outer arm loop): balances and brings the arm back
 ctrl = 1;
 out  = run_model('Furuta_ClosedLoop');
-show_run(out, 'PID on \theta_1');
+show_run(out, 'Cascade PID');
 
-%% 2) Pole placement: balances AND brings the arm back to 0
+%% 2) Pole placement
 ctrl = 2;
 out  = run_model('Furuta_ClosedLoop');
 show_run(out, 'Pole placement');

@@ -28,24 +28,24 @@ fprintf('Motor: b_m = Kt*Ke/R = %.4f N.m.s/rad,  driver gives %.1f V per N.m\n',
 fprintf('Requirements: Ts < %.1f s, zeta >= %.1f, PM >= %d deg, |tau| <= %.1f N.m, arm within %d deg\n\n', ...
         c.req.Ts_max, c.req.zeta_min, c.req.PM_min, c.req.tau_max, c.req.arm_max);
 
-fprintf('PID on theta1:   Kp = %.4f   Ki = %.4f   Kd = %.4f\n', c.pid.Kp, c.pid.Ki, c.pid.Kd);
+fprintf('Cascade PID:     Kp = %.4f   Ki = %.4f   Kd = %.4f   arm loop Ka = %.4f  Kb = %.4f\n', ...
+        c.pid.Kp, c.pid.Ki, c.pid.Kd, c.pid.Ka, c.pid.Kb);
+Apid = [A + B*c.pid.Kx, B*c.pid.Ki; c.pid.Cz, 0];   % PID closed loop: 4 states + the integral
 fprintf('Pole placement:  K = [%s]\n', num2str(c.pp.K, '%9.4f'));
 fprintf('LQR:             K = [%s]\n\n', num2str(c.lqr.K, '%9.4f'));
 
 disp('Closed-loop poles:');
-disp('PID (pendulum loop):');   damp(c.pid.poles(:))   % + the arm pole at 0 (the PID does not see theta0)
+disp('Cascade PID:');           damp(Apid)
 disp('Pole placement:');        damp(eig(A - B*c.pp.K))
 disp('LQR:');                   damp(eig(A - B*c.lqr.K))
 % All poles in the left half plane -> all three closed loops are stable.
-% (PID: the arm's pole at 0 is not moved, because the PID does not use theta0.)
 
 %% 4) Gain and phase margins (loop broken at the motor input)
 % The open loop is unstable, so the gain can be raised as much as we like; the gain
 % margin tells how much it can be REDUCED before the loop goes unstable again.
 s  = tf('s');
-G1 = tf(ss(A, B, [0 0 1 0], 0));                       % theta1 / tau
-% (PID: minreal cancels the PID's 1/s against the zero at s = 0 of theta1/tau)
-L  = {minreal(-(c.pid.Kp + c.pid.Ki/s + c.pid.Kd*s)*G1), ...   % PID: tau = C(s)*theta1
+% PID: controller from x to tau, integral state z' = Cz*x, tau = Kx*x + Ki*z
+L  = {-ss(0, c.pid.Cz, c.pid.Ki, c.pid.Kx)*ss(A, B, eye(4), 0), ...
       ss(A, B, c.pp.K, 0), ss(A, B, c.lqr.K, 0)};      % K:    tau = -K*x
 names = {'PID', 'Pole placement', 'LQR'};
 
@@ -114,22 +114,21 @@ end
 % Rise time  : theta1 from 90% to 10% of its first peak.  Peak time / overshoot: the
 %              largest swing to the other side of 0 (needed to bring the arm back).
 % Settling   : last time |theta1| > 0.2 deg (2% of 10 deg).
-% IAE, ISE, ITAE of theta1 in rad.  Sat: % of the time the command is at +-tau_max.
+% IAE, ISE, ITAE of theta1 in rad.  Sat: % of the time the shaft torque is at +-tau_max.
 % Peak_u, RMS_u: motor shaft torque (command minus back-EMF). Peak_V: motor voltage.
-% Steady-state errors are the values at t = 3 s. PID leaves the arm away from 0.
+% Steady-state errors are the values at t = 3 s.
 % Simulation is deterministic, so repeating a test gives identical numbers; on the
 % hardware each test will be repeated (Phase 3).
 
 %% 8) Requirements check (Test A + margins + poles)
-zeta = [min(damp(c.pid.poles(:))), min(damp(eig(A - B*c.pp.K))), min(damp(eig(A - B*c.lqr.K)))].';
+zeta = [min(damp(Apid)), min(damp(eig(A - B*c.pp.K))), min(damp(eig(A - B*c.lqr.K)))].';
 R1_settling = resultsA.Settling_s       < c.req.Ts_max;
 R2_damping  = zeta                      >= c.req.zeta_min - 1e-6;
 R3_phase    = margins.PhaseMargin_deg   >= c.req.PM_min;
 R4_torque   = resultsA.Peak_u_Nm        <= c.req.tau_max + 1e-9;
 R5_arm      = resultsA.Max_arm_deg      <= c.req.arm_max & abs(resultsA.SSE_theta0_deg) < 1;
 requirements = table(R1_settling, R2_damping, R3_phase, R4_torque, R5_arm, 'RowNames', names)
-% PID fails R5 on purpose: it only measures theta1, so it cannot bring the arm back.
-% This is why the project asks for state feedback (pole placement, LQR).
+% A PID on theta1 alone fails R5 (it cannot see the arm, which drifts away); the outer arm loop fixes it.
 
 %% 9) Robustness: model errors (gains designed on the nominal model)
 % m1 and l1 +-20 %, J0 from 0.8x up to 3x (encoder and gearbox are not in the CAD).
@@ -138,9 +137,7 @@ worst = -inf(3, 1);  nStable = zeros(3, 1);
 for a = km, for b = kl, for d = kJ
     q = perturb(p, a, b, d);
     [Aq, Bq] = linear_model(q, 'up', true);
-    a0 = -q.motor.b*q.m1*q.g*q.l1/(q.I0*q.Jp - q.h^2);                       % PID pendulum loop
-    cp = [1, q.motor.b*Bq(2) - Bq(4)*c.pid.Kd, -Aq(4,3) - Bq(4)*c.pid.Kp, a0 - Bq(4)*c.pid.Ki];
-    w  = [max(real(roots(cp))); max(real(eig(Aq - Bq*c.pp.K))); max(real(eig(Aq - Bq*c.lqr.K)))];
+    w  = [max(real(eig([Aq + Bq*c.pid.Kx, Bq*c.pid.Ki; c.pid.Cz, 0]))); max(real(eig(Aq - Bq*c.pp.K))); max(real(eig(Aq - Bq*c.lqr.K)))];
     worst   = max(worst, w);
     nStable = nStable + (w < 0);
 end, end, end
@@ -171,14 +168,13 @@ end
 function m = metrics(r, p)
 % Section 4.7 metrics of one run
 t = r.t;  th1 = r.x(:,3);  u = r.u;  T = t(end);
-ucmd = r.V*p.motor.Kt/p.motor.R;                       % torque command (driver input)
 [pk, ip] = max(abs(th1));  s0 = sign(th1(ip));        % first/largest peak and its side
 i90 = find(abs(th1) >= 0.9*pk, 1, 'last');             % falling from 90% ...
 i10 = find(abs(th1(i90:end)) <= 0.1*pk, 1) + i90 - 1;  % ... to 10% of the peak
 other = -s0*th1;  other(1:ip) = 0;                     % swing to the other side of 0
 [os, io] = max(other);
 i_out = find(abs(th1) > deg2rad(0.2), 1, 'last');
-dt = diff(t);  sat = abs(ucmd(1:end-1)) >= p.tau_max - 1e-6;
+dt = diff(t);  sat = abs(u(1:end-1)) >= p.tau_max - 1e-6;   % shaft torque at the limit
 
 m.Max_theta1_deg  = rad2deg(pk);
 m.Rise_s          = t(i10) - t(i90);
