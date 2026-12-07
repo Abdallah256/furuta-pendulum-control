@@ -8,7 +8,7 @@
 open_system('Furuta_ClosedLoop');
 set_param('Furuta_ClosedLoop', 'EnablePacing', 'on', 'PacingRate', 1);  % real time (0.5 = slow motion)
 start_deg = 20;                          % pendulum released this far from upright [deg]
-                                         % (all three catch it up to 25 deg; at 26 the 0.2 N.m limit is too small)
+                                         % (too far and the tau_max torque limit cannot catch it)
 sim_time  = 10;                          % length of each run [s]
 x0 = [0; 0; deg2rad(start_deg); 0];
 set_param('Furuta_ClosedLoop', 'StopTime', num2str(sim_time));

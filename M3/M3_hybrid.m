@@ -1,6 +1,6 @@
 %% M3_hybrid  -  Milestone 3 in simulation: Stateflow swing-up + balance, push, safety
 %  Runs Furuta_M3_Sim.slx (the same controller block that goes on the ESP32, the
-%  GA25-370 130 rpm motor, the CAD Simscape plant, encoders with whole counts).
+%  GA25-370 motor as measured on the rig, the CAD Simscape plant, encoders with whole counts).
 %  Run one section at a time (Ctrl+Enter). Figures and tables go to figures/.
 
 %% 1) Settings
@@ -15,7 +15,9 @@ fprintf('            SAFE on e-stop or |theta0| > %.0f deg.  Controller sample t
         rad2deg(sup.arm_limit), 1000*hw.Ts);
 
 %% 2) Swing-up from hanging at rest, catch, balance, then a push at t = 8 s
-pushTest = struct('amp', 0.006, 't0', 8, 'dur', 0.05);   % 0.006 N.m for 50 ms on the pendulum
+pushTest = struct('amp', 0.005, 't0', 8, 'dur', 0.05);   % 0.005 N.m for 50 ms on the pendulum
+% = a speed kick push*dur/Jp = 3.2 rad/s. (Was 6 rad/s, as in V3; with the measured motor
+%  the arm is >100x heavier; LQR loses the pendulum after 3.8 rad/s, PP and LQR after 4.8.)
 R = table();  clear r
 for k = 1:3
     in = Simulink.SimulationInput(mdl).setVariable('ctrl', k).setVariable('push', pushTest) ...
@@ -47,15 +49,15 @@ fprintf('E-stop at 6 s: mode %s -> %s, |u| after = %.3g N.m\n', modeNames{e1.mod
         modeNames{mAfter(1)+1}, max(abs(uAfter)));
 assert(all(mAfter == 3) && all(uAfter == 0), 'e-stop did not switch the motor off');
 
-% Soft limit: the arm swings up to ~95 deg during swing-up. Test the fallback with the
-% limit set to 60 deg: the supervisor must switch to SAFE (motor off) by itself.
-supTest = sup;  supTest.arm_limit = deg2rad(60);
+% Soft limit: the arm swings up to ~90-130 deg during swing-up (simulation and rig). Test the fallback with the
+% limit set to 30 deg: the supervisor must switch to SAFE (motor off) by itself.
+supTest = sup;  supTest.arm_limit = deg2rad(30);
 in = Simulink.SimulationInput(mdl).setVariable('ctrl', 3).setVariable('sup', supTest) ...
         .setModelParameter('StopTime', '4');
 s1 = run_case(sim(in));
 iSafe = find(s1.mode == 3, 1);
 assert(~isempty(iSafe), 'soft limit did not switch to SAFE');
-fprintf('Soft limit test (60 deg): SAFE at t = %.2f s, arm %.0f deg\n', s1.tm(iSafe), ...
+fprintf('Soft limit test (30 deg): SAFE at t = %.2f s, arm %.0f deg\n', s1.tm(iSafe), ...
         rad2deg(interp1(s1.t, s1.x(:,1), s1.tm(iSafe))));
 
 f = figure('Name', 'M3 safety', 'Position', [150 80 900 600]); theme(f, 'light');

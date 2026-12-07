@@ -11,8 +11,9 @@ function furuta_dashboard()
 %                        (packets sent by Furuta_M3_HIL.slx), and sends the
 %                        Start / Stop / E-stop / controller commands back.
 %
-%   Buttons: START (swing up and balance), STOP (motor off, back to IDLE),
-%   E-STOP (SAFE state), PUSH (simulation only: tap the pendulum),
+%   Buttons: START (swing up and balance), STOP (motor off, back to IDLE; after an
+%   E-STOP it releases it, then START again), E-STOP (SAFE state), PUSH (simulation
+%   only: tap the pendulum),
 %   RECORD (press to start, press again to save the run to recordings/*.mat,
 %   for compare_sim_exp.m).
 
@@ -26,6 +27,7 @@ modeColors = [0.6 0.6 0.6; 1 0.6 0.1; 0.2 0.7 0.3; 0.85 0.15 0.15];
 win = 10;                                  % seconds shown in the plots
 src = [];  serialBuf = uint8([]);  lastDraw = -inf;  started = false;  estop = 0;
 rec = zeros(0, 5);                         % recording: [t theta0 theta1 u mode]
+buf = zeros(0, 4);                         % samples not drawn yet: [t theta1_deg theta0_deg u]
 
 %% ---- window ---------------------------------------------------------------
 fig = uifigure('Name', 'Furuta pendulum - dashboard and digital twin', 'Position', [60 60 1400 780], ...
@@ -37,7 +39,7 @@ bar = uigridlayout(g, [1 11], 'ColumnWidth', {90, 120, 80, 120, 90, 90, 90, 90, 
 bar.Layout.Column = [1 2];
 uilabel(bar, 'Text', 'Source', 'HorizontalAlignment', 'right');
 ddSrc  = uidropdown(bar, 'Items', {'Simulation', 'ESP32'});
-efPort = uieditfield(bar, 'Value', 'COM3', 'Tooltip', 'Serial port of the ESP32');
+efPort = uieditfield(bar, 'Value', 'COM4', 'Tooltip', 'Serial port of the ESP32');
 ddCtrl = uidropdown(bar, 'Items', {'1  PID', '2  Pole placement', '3  LQR'}, 'Value', '3  LQR', ...
                     'ValueChangedFcn', @(~, ~) sendCommand());
 uibutton(bar, 'Text', 'START', 'BackgroundColor', [0.2 0.65 0.3], 'FontColor', 'w', 'FontWeight', 'bold', ...
@@ -48,7 +50,8 @@ uibutton(bar, 'Text', 'E-STOP', 'BackgroundColor', [0.95 0.3 0.3], 'FontColor', 
 btnPush = uibutton(bar, 'Text', 'PUSH', 'ButtonPushedFcn', @onPush, 'Tooltip', 'Simulation: short torque on the pendulum');
 btnRec  = uibutton(bar, 'state', 'Text', 'RECORD', 'ValueChangedFcn', @onRecord, ...
                   'Tooltip', 'Press to record, press again to save to recordings/');
-lblStatus = uilabel(bar, 'Text', 'Press START', 'FontColor', [0.3 0.3 0.3]);
+recColor = btnRec.BackgroundColor;
+lblStatus = uilabel(bar, 'Text', 'STOP = connect, motor off;  START = run', 'FontColor', [0.3 0.3 0.3]);
 lblMode = uilabel(bar, 'Text', 'IDLE', 'FontSize', 22, 'FontWeight', 'bold', 'HorizontalAlignment', 'center', ...
                   'BackgroundColor', modeColors(1, :), 'FontColor', 'w');
 
@@ -70,26 +73,29 @@ xlabel(axU, 't [s]');
         if ~started, startSource(); end
         sendCommand(1);
     end
-    function onStop(~, ~),  sendCommand(0); end
+    function onStop(~, ~)   % also releases the dashboard e-stop: SAFE -> IDLE
+        estop = 0;
+        if ~started, startSource(); end   % connect and show live angles without starting the motor
+        sendCommand(0);
+    end
     function onEstop(~, ~), estop = 1; sendCommand(0); end
     function onPush(~, ~)
         if strcmp(ddSrc.Value, 'Simulation') && started
-            set_param([mdl '/push (dashboard)'], 'Value', '0.006');      % 0.006 N.m for ~50 ms
-            t = timer('StartDelay', 0.05, 'TimerFcn', @(tm, ~) endPush(tm));
+            set_param([mdl '/push (dashboard)'], 'Value', '0.005');      % 0.005 N.m for ~50 ms (as in M3_hybrid.m)
+            t = timer('StartDelay', 0.05, 'TimerFcn', @(~, ~) endPush(), 'StopFcn', @(tm, ~) delete(tm));
             start(t);
         end
     end
-    function endPush(tm)
+    function endPush()
         if bdIsLoaded(mdl), set_param([mdl '/push (dashboard)'], 'Value', '0'); end
-        delete(tm);
     end
 
     function onRecord(b, ~)
         if b.Value                              % start a new recording
-            rec = zeros(0, 5);  b.Text = 'SAVE';  b.BackgroundColor = [1 0.8 0.8];
+            rec = zeros(0, 5);  b.Text = 'SAVE';  b.BackgroundColor = [0.85 0.15 0.15];   % red while recording
             return
         end
-        b.Text = 'RECORD';  b.BackgroundColor = [0.96 0.96 0.96];
+        b.Text = 'RECORD';  b.BackgroundColor = recColor;
         if size(rec, 1) < 2, return; end
         r.t = rec(:,1) - rec(1,1);  r.th0 = rec(:,2);  r.th1 = rec(:,3);  r.u = rec(:,4);  r.mode = rec(:,5);
         r.ctrl = str2double(ddCtrl.Value(1));  r.source = ddSrc.Value;  r.date = datetime('now');
@@ -118,7 +124,7 @@ xlabel(axU, 't [s]');
 
 %% ---- data sources ---------------------------------------------------------
     function startSource()
-        clearpoints(ln1); clearpoints(ln0); clearpoints(lnU);  lastDraw = -inf;
+        clearpoints(ln1); clearpoints(ln0); clearpoints(lnU);  lastDraw = -inf;  buf = zeros(0, 4);
         if strcmp(ddSrc.Value, 'Simulation')
             load_system(mdl);
             set_param(mdl, 'StopTime', 'inf', 'EnablePacing', 'on', 'PacingRate', '1');  % run in real time
@@ -139,6 +145,12 @@ xlabel(axU, 't [s]');
     end
 
     function onSimSample(blk, ~)
+        % every 20 ms, like the ESP32 telemetry: all 500 samples/s slow the simulation below real
+        % time and the buttons stop responding
+        persistent tLast
+        if isempty(tLast) || blk.CurrentTime < tLast, tLast = -inf; end
+        if blk.CurrentTime - tLast < 0.02 - 1e-9, return; end
+        tLast = blk.CurrentTime;
         d = blk.OutputPort(1).Data;            % [theta0, theta1, u, mode]
         newSample(blk.CurrentTime, d(1), d(2), d(3), d(4));
     end
@@ -159,17 +171,19 @@ xlabel(axU, 't [s]');
     end
 
     function newSample(t, th0, th1, u, mode)
-        addpoints(ln1, t, rad2deg(mod(th1 + pi, 2*pi) - pi));
-        addpoints(ln0, t, rad2deg(th0));
-        addpoints(lnU, t, u);
+        % plots are only touched at a redraw: every graphics change costs a screen update
+        buf(end+1, :) = [t, rad2deg(mod(th1 + pi, 2*pi) - pi), rad2deg(th0), u];
         if btnRec.Value, rec(end+1, :) = [t th0 th1 u mode]; end
-        if t - lastDraw < 0.04, return; end      % redraw at 25 frames/s
+        if t - lastDraw < 0.1, return; end       % redraw at 10 frames/s (faster redraws slow the simulation below real time)
         lastDraw = t;
-        for ax = [ax1 ax0 axU], ax.XLim = [max(0, t - win), max(win, t)]; end
-        twin.arm.Matrix  = armT(th0);
-        twin.pend.Matrix = armT(th0) * makehgtform('translate', p.pivot) * makehgtform('zrotate', th1);
+        addpoints(ln1, buf(:,1), buf(:,2));  addpoints(ln0, buf(:,1), buf(:,3));  addpoints(lnU, buf(:,1), buf(:,4));
+        buf = zeros(0, 4);
+        xl = [max(0, ceil(t) - win), max(win, ceil(t))];     % scroll in 1 s steps: each XLim change is slow
+        if ~isequal(ax1.XLim, xl), for ax = [ax1 ax0 axU], ax.XLim = xl; end, end
+        twin.arm.Matrix  = armT(th0, p);
+        twin.pend.Matrix = armT(th0, p) *makehgtform('translate', p.pivot) * makehgtform('zrotate', th1);
         mode = round(mode);
-        if mode >= 0 && mode <= 3
+        if mode >= 0 && mode <= 3 && ~strcmp(lblMode.Text, modeNames{mode + 1})
             lblMode.Text = modeNames{mode + 1};  lblMode.BackgroundColor = modeColors(mode + 1, :);
         end
         drawnow limitrate
@@ -189,16 +203,17 @@ xlabel(axU, 't [s]');
 end
 
 % =============================================================================
-function T = armT(th0)
+function T = armT(th0, p)
 % motor joint about world z, then the URDF origin of the arm link (as in the Simscape model)
-T = makehgtform('zrotate', th0) * makehgtform('translate', [0 0 0.141]) * ...
-    makehgtform('zrotate', 0.83085) * makehgtform('xrotate', 1.5708);
+r = p.cad.arm_rpy;
+T = makehgtform('zrotate', th0) * makehgtform('translate', p.cad.arm_xyz) * ...
+    makehgtform('zrotate', r(3)) * makehgtform('yrotate', r(2)) * makehgtform('xrotate', r(1));
 end
 
 function twin = makeTwin(ax, p)
 % CAD meshes in hgtransforms: the dashboard only changes the two transform matrices
 hold(ax, 'on');  axis(ax, 'equal');  view(ax, 35, 20);  grid(ax, 'on');
-ax.XLim = [-0.2 0.2];  ax.YLim = [-0.2 0.2];  ax.ZLim = [0.05 0.3];
+ax.XLim = [-0.15 0.15];  ax.YLim = [-0.1 0.2];  ax.ZLim = [-0.03 0.25];   % box top at z = 0
 mesh = @(file, parent, col, n) patch(ax, reducepatch(stl2fv(file), n), 'Parent', parent, ...
     'FaceColor', col, 'EdgeColor', 'none', 'FaceLighting', 'gouraud');
 mesh('cad/meshes/base_link.STL', ax, [0.8 0.8 0.8], 4000);
@@ -206,8 +221,8 @@ twin.arm  = hgtransform(ax);  twin.pend = hgtransform(ax);
 mesh('cad/meshes/L1.STL', twin.arm,  [0.2 0.4 0.8], 4000);
 mesh('cad/meshes/L2.STL', twin.pend, [0.85 0.2 0.2], 1);
 camlight(ax, 'headlight');  xlabel(ax, 'x');  ylabel(ax, 'y');  zlabel(ax, 'z');
-twin.arm.Matrix  = armT(0);
-twin.pend.Matrix = armT(0) * makehgtform('translate', p.pivot) * makehgtform('zrotate', pi);
+twin.arm.Matrix  = armT(0, p);
+twin.pend.Matrix = armT(0, p) *makehgtform('translate', p.pivot) * makehgtform('zrotate', pi);
 end
 
 function fv = stl2fv(file)
@@ -217,5 +232,5 @@ end
 
 function [ax, ln] = strip(parent, ttl, yl)
 ax = uiaxes(parent);  grid(ax, 'on');  title(ax, ttl);  ax.YLim = yl;  ax.XLim = [0 10];
-ln = animatedline(ax, 'LineWidth', 1.5, 'MaximumNumPoints', 6000);
+ln = animatedline(ax, 'LineWidth', 1.5, 'MaximumNumPoints', 600);   % 12 s at 50 samples/s
 end

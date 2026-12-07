@@ -10,13 +10,14 @@ if ~isfolder('figures'), mkdir('figures'); end
 
 %% 1) Equilibrium points and open-loop stability
 poles_upright = eig(A)
-% -> 0, -73.5, -10.7, +10.9 rad/s : +10.9 is in the right half plane => UPRIGHT is UNSTABLE
+% -> 0, -12.3, -11.3, +11.1 rad/s : +11.1 is in the right half plane => UPRIGHT is UNSTABLE
 poles_hanging = eig(Ad)
-% -> 0, -73.1, -0.12 +-10.8j rad/s : all in the left half plane (0 aside) => HANGING is STABLE
+% -> 0, -11.7, -0.5 +-11.5j rad/s : all in the left half plane (0 aside) => HANGING is STABLE
 %    (the motor's back-EMF brakes the arm, and through the arm the swing slowly dies out)
 % The pole at 0 is the arm angle: no spring holds the arm, so any theta0 is an equilibrium.
-% The pole near -73 is the arm speed, braked by the motor's back-EMF (about b_m/I0).
-% Without the motor (Milestone 1, linear_model(p)) the poles are 0, 0, +-11.6 and 0, 0, +-11.6j.
+% The pole near -12 is the arm speed, braked by the motor's back-EMF (b_m/I0 = 0.29/0.025).
+% I0 is mostly the motor's rotor seen through the gearbox (measured, params.m section 3).
+% Without the motor (Milestone 1, linear_model(p)) the poles are 0, 0, +11.1, -12.0.
 
 %% 2) Controllability and observability (upright)
 rank_controllability = rank(ctrb(A, B))   % 4 = full  -> we can place all poles
@@ -131,8 +132,8 @@ requirements = table(R1_settling, R2_damping, R3_phase, R4_torque, R5_arm, 'RowN
 % A PID on theta1 alone fails R5 (it cannot see the arm, which drifts away); the outer arm loop fixes it.
 
 %% 9) Robustness: model errors (gains designed on the nominal model)
-% m1 and l1 +-20 %, J0 from 0.8x up to 3x (encoder and gearbox are not in the CAD).
-km = [0.8 1 1.2];  kl = [0.8 1 1.2];  kJ = [0.8 1 2 3];     % 3 x 3 x 4 = 36 plants
+% m1 and l1 +-20 %, motor rotor inertia Jm x0.4-1.3 (the step test gave 0.010, the swing-up fit 0.025).
+km = [0.8 1 1.2];  kl = [0.8 1 1.2];  kJ = [0.4 0.7 1 1.3];% 3 x 3 x 4 = 36 plants
 worst = -inf(3, 1);  nStable = zeros(3, 1);
 for a = km, for b = kl, for d = kJ
     q = perturb(p, a, b, d);
@@ -144,7 +145,7 @@ end, end, end
 robustness = table(worst, nStable, 'RowNames', names, ...
     'VariableNames', {'Worst_pole_real_part', 'Stable_plants_of_36'})
 % LQR is stable for all 36 plants. PID and pole placement only fail in the extreme
-% corner (l1 20 % longer AND J0 3x larger), which is one more reason to prefer LQR.
+% corner (l1 20 % longer AND Jm 2x larger), which is one more reason to prefer LQR.
 
 %% ---------------------------------------------------------------------------
 function save_figure(f, name)
@@ -194,8 +195,8 @@ m.Peak_V          = max(abs(r.V));
 end
 
 function q = perturb(p, km, kl, kJ)
-% Plant with model errors: pendulum mass x km, length x kl, arm inertia x kJ
+% Plant with model errors: pendulum mass x km, length x kl, motor rotor inertia x kJ
 q = p;
-q.m1 = p.m1*km;  q.l1 = p.l1*kl;  q.J1 = p.J1*km*kl^2;  q.J0 = p.J0*kJ;
-q.I0 = q.J0 + q.m1*q.L0^2;  q.Jp = q.J1 + q.m1*q.l1^2;  q.h = q.m1*q.L0*q.l1;
+q.m1 = p.m1*km;  q.l1 = p.l1*kl;  q.J1 = p.J1*km*kl^2;  q.motor.Jm = p.motor.Jm*kJ;
+q.I0 = q.J0 + q.motor.Jm + q.m1*q.L0^2;  q.Jp = q.J1 + q.m1*q.l1^2;  q.h = q.m1*q.L0*q.l1;
 end

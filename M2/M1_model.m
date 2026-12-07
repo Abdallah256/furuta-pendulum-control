@@ -17,8 +17,8 @@ if ~isfolder('figures'), mkdir('figures'); end
 %% 1) Linear state-space model (TA model) and its eigenvalues
 [A, B, C, D] = linear_model(p)
 open_loop_poles = eig(A)
-% -> 0, 0, +11.6, -11.6 rad/s : the pole at +11.6 means the upright
-%    pendulum is UNSTABLE (it falls with time constant 1/11.6 = 0.09 s)
+% -> 0, 0, +11.1, -12.0 rad/s : the pole at +11.1 means the upright
+%    pendulum is UNSTABLE (it falls with time constant 1/11.1 = 0.09 s)
 
 %% 2) Test 1: free swing about the hanging position (Simscape vs equations)
 x0 = [0; 0; pi - deg2rad(30); 0];          % hanging (theta1 = 180 deg), pushed 30 deg

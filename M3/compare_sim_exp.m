@@ -46,7 +46,7 @@ end
 T                                                                         %#ok<NOPTS>
 writetable(T, fullfile('figures', 'sim_vs_exp.csv'));
 % Read the table in pairs (experiment / simulation of the same run). Typical reasons for
-% differences: friction (b0, b1 = 0 in the model), motor constants scaled from the 250 rpm
+% differences: friction (b0 = 0, b1 = 5e-5 estimated in the model), motor constants scaled from the 250 rpm
 % datasheet, the L298N voltage drop (~1.5-2 V, the model assumes 12 V at the motor),
 % encoder speed noise, the PWM dead zone near 0 V, the 20 ms dashboard sampling.
 

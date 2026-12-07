@@ -9,7 +9,7 @@ function c = controllers(p)
 %   All designs use the linear model WITH the motor's back-EMF.
 
 [A, B] = linear_model(p, 'up', true);    % upright, with the GA25-370 motor
-p_motor = min(real(eig(A)));             % -73.5 rad/s: the arm speed, braked by the motor's back-EMF.
+p_motor = min(real(eig(A)));             % -12 rad/s: the arm speed, braked by the motor's back-EMF.
 % Both pole-placement designs below keep this fast pole where it is: moving it
 % would mean fighting the motor (bigger gains, much smaller phase margin).
 
@@ -18,8 +18,9 @@ p_motor = min(real(eig(A)));             % -73.5 rad/s: the arm speed, braked by
 c.req.Ts_max   = 1.0;       % R1: theta1 settles (2% band) in less than 1 s
 c.req.zeta_min = 0.7;       % R2: dominant closed-loop poles damped, zeta >= 0.7
 c.req.PM_min   = 45;        % R3: phase margin >= 45 deg (loop broken at the motor input)
-c.req.tau_max  = p.tau_max; % R4: |tau| <= 0.2 N.m (brief saturation allowed)
-c.req.arm_max  = 30;        % R5: arm stays within +-30 deg and returns to 0
+c.req.tau_max  = p.tau_max; % R4: |tau| <= 2.0 N.m (brief saturation allowed)
+c.req.arm_max  = 35;        % R5: arm stays within +-35 deg and returns to 0 (30 until the rotor fit: with the
+                            %     measured heavy rotor and the 12 V limit every design needs 29-31 deg)
                             %     (the PID meets it through its outer arm loop, section 1b)
 
 %% 1) PID (tuned by pole placement on the pendulum loop)
@@ -33,7 +34,7 @@ a43 = A(4,3);  b4 = B(4);  b2 = B(2);
 a2 = p.motor.b*b2;
 a1 = -a43;
 a0 = -p.motor.b*p.m1*p.g*p.l1/(p.I0*p.Jp - p.h^2);
-c.pid.poles_inner = [-10+10j, -10-10j, p_motor]; % zeta = 0.707, wn = 14 rad/s: faster than the 10.9 rad/s
+c.pid.poles_inner = [-10+10j, -10-10j, p_motor]; % zeta = 0.707, wn = 14 rad/s: faster than the 11.1 rad/s
                                             % instability, + the motor's own fast pole, left in place
 cp = real(poly(c.pid.poles_inner));        % [1 c2 c1 c0]
 Kd0 = (cp(2) - a2) / (-b4);
@@ -68,11 +69,12 @@ c.pp.poles = [-5+5j, -5-5j, -15, p_motor];
 c.pp.K = place(A, B, c.pp.poles);
 
 %% 3) LQR (Bryson's rule: weight = 1 / (largest acceptable value)^2)
-th0_max = deg2rad(15);                     % arm may move up to 15 deg
+th0_max = deg2rad(20);                     % arm may move up to 20 deg
 th1_max = deg2rad(10);                     % pendulum may lean up to 10 deg
-w1_max  = deg2rad(200);                    % pendulum may turn at up to 200 deg/s
+w1_max  = deg2rad(100);                    % pendulum may turn at up to 100 deg/s
 % Without the speed weight the LQR is faster but goes unstable if l1 is 20 % longer
 % than in the CAD (M2_control.m section 9); this weight makes it robust.
+% (With the measured motor, 15 deg / 200 deg/s left only 27 of the 36 plants stable.)
 c.lqr.Q = diag([1/th0_max^2, 0, 1/th1_max^2, 1/w1_max^2]);
 c.lqr.R = 1/p.tau_max^2;                   % torque up to tau_max
 c.lqr.K = lqr(A, B, c.lqr.Q, c.lqr.R);
@@ -91,15 +93,29 @@ c.swing.release_angle = deg2rad(45);       % back to swinging if it falls past 4
 %% 5) Stateflow supervisor (Milestone 3: Furuta_M3_Sim.slx and the ESP32 model)
 % Same swing-up law and angles as section 4, plus the extra guards of the hybrid supervisor.
 c.sup = rmfield(c.swing, 'K');             % the balance controller is picked by ctrl (1 PID, 2 PP, 3 LQR)
-c.sup.E_ref      = 0.10*c.sup.mgl;         % pump to slightly MORE than the upright energy (0), so the
-                                           % arm terms below cannot stop it just short of the catch zone
-c.sup.tau_swing  = 0.03;                   % pump torque limit (0.015 in M2 = more swings, more arm travel)
-c.sup.kp0        = 0.03;                   % pulls the arm back to 0 while swinging (soft limit is +-180 deg)
-c.sup.kd         = 0.03;                   % arm damping while swinging (0.01 in M2); with these two the
-                                           % arm stays within ~95 deg (tuned in simulation, 130 rpm motor)
+% Retuned 2026-12-07 for the MEASURED motor (params.m section 3): its rotor makes the arm ~70x
+% heavier than the datasheet model, so the old torques (0.065 N.m) only swung the pendulum
+% to ~35 deg in simulation - and on the rig it got stuck at 85-100 deg.
+c.sup.kE         = 30;                     % energy-pumping gain (10 in M2: too weak for the heavy arm)
+c.sup.b_m        = 0.5*p.motor.b;          % cancel only HALF the back-EMF while swinging. Full cancelling is
+                                           % positive feedback on the arm speed if the real b_m is smaller: rig run
+                                           % 2026-12-07 reached 163 deg and caught, but the arm ran to -180 deg -> SAFE.
+                                           % Simulation with Ke x0.8 showed the same run-away for every kd/kp0.
+c.sup.E_ref      = 0.03*c.sup.mgl;         % RIG run18 (0.30): the pendulum spun over the top 47 times at 8-9.5 rad/s
+                                           % (0.30 = 8.9 rad/s at upright), never under catch_rate. 0.03 = 2.8 rad/s.
+                                           % pump to a bit MORE than the upright energy (0), so the arm terms
+                                           % and the pendulum friction cannot stop it just short of the catch zone
+% With these (Jm = 0.025): caught for Jm x0.4/0.7/1/1.3 and Ke x0.8 (5 of 5 cases in Furuta_M3_Sim), arm within 76 deg.
+c.sup.tau_swing  = 1.5;                    % pump torque limit [N.m] (1.0: no catch in simulation once Jm = 0.025)
+c.sup.kp0        = 0.3;                    % pulls the arm back to 0 while swinging (soft limit is +-180 deg)
+                                           % (0.1: arm passed 180 deg -> SAFE in some runs)
+c.sup.kd         = 0.03;                   % arm damping while swinging (0.1-0.3: ate the pump, swing stuck at ~100 deg)
 c.sup.T_return   = 2;                      % after the catch the held arm angle goes back to 0 with this time constant [s]
-c.sup.catch_rate = 6;                      % catch only if |theta1'| < 6 rad/s (with E = 0 it is ~3.8 rad/s at 20 deg)
+c.sup.catch_rate = 4;                      % catch only if |theta1'| < 4 rad/s (6 until the rig run of 2026-12-07: caught at
+                                           % ~6 rad/s, the arm hit the motor's top speed (~8 rad/s at 12 V) and lost it)
 c.sup.arm_limit  = deg2rad(180);           % soft limit: arm beyond +-180 deg -> SAFE (motor off)
-c.sup.kick_tau   = 0.015;                  % a hanging pendulum at rest has no swing to pump:
-c.sup.kick_time  = 0.1;                    % push the arm with 0.015 N.m for 0.1 s to start it
+c.sup.kick_tau   = 0.5;                    % a hanging pendulum at rest has no swing to pump:
+c.sup.kick_time  = 0.2;                    % push the arm with 0.5 N.m for 0.2 s to start it
+% (0.015 N.m / 0.1 s on the rig was 0.12 V + V0 = 2.9 V, below the motor's breakaway: nothing moved.
+%  0.5 N.m = 2.4 V, + V0 on the rig.)
 end

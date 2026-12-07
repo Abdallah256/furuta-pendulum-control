@@ -91,7 +91,18 @@ L('RT ctrl/1', 'Furuta controller/5');
 
 % --- actuator: torque -> voltage -> L298N (PWM magnitude on ENA, direction on IN1/IN2)
 A('simulink/Math Operations/Gain', 'torque to volts (R over Kt)', 'Gain', 'hw.dirm*p.motor.R/p.motor.Kt', 'Position', [780 60 850 90]);
+A('simulink/Discontinuities/Dead Zone', 'off below Vmin', 'LowerValue', '-hw.Vmin', 'UpperValue', 'hw.Vmin', ...
+  'Position', [860 60 880 90]);    % tiny commands -> motor off (no stalled hum near u = 0)
 A('simulink/Math Operations/Abs', '|V|', 'Position', [890 30 920 60]);
+% friction compensation: static (breakaway) voltage V0 while the arm is still, the lower
+% kinetic voltage V0k once it moves faster than wmove (static vs kinetic friction)
+A('simulink/Signal Routing/Selector', 'theta0 dot', 'InputPortWidth', '4', 'Indices', '2', 'Position', [780 -60 820 -30]);
+A('simulink/Math Operations/Abs', '|theta0 dot|', 'Position', [840 -60 870 -30]);
+A('simulink/Sources/Constant', 'V0k (moving)', 'Value', 'hw.V0k', 'Position', [840 -110 880 -90]);
+A('simulink/Sources/Constant', 'V0 (still)', 'Value', 'hw.V0', 'Position', [840 -20 880 0]);
+A('simulink/Signal Routing/Switch', 'arm moving?', 'Criteria', 'u2 >= Threshold', 'Threshold', 'hw.wmove', ...
+  'Position', [900 -80 930 -20]);
+A('simulink/Math Operations/Sum', '+ start voltage V0', 'Inputs', '++', 'Position', [925 30 945 60]);
 A('simulink/Math Operations/Gain', 'volts to duty (0-255)', 'Gain', '255/p.motor.V', 'Position', [950 30 1020 60]);
 A('simulink/Discontinuities/Saturation', '0..255', 'UpperLimit', '255', 'LowerLimit', '0', 'Position', [1050 30 1090 60]);
 A('simulink/Signal Attributes/Data Type Conversion', 'to uint8', 'OutDataTypeStr', 'uint8', 'Position', [1110 30 1150 60]);
@@ -101,10 +112,13 @@ A('simulink/Logic and Bit Operations/Compare To Zero', 'V < 0', 'relop', '<', 'P
 A('arduinolib/Digital Output', 'IN1', 'pinNumber', num2str(pin.in(1)), 'Position', [1190 95 1270 135]);
 A('arduinolib/Digital Output', 'IN2', 'pinNumber', num2str(pin.in(2)), 'Position', [1190 155 1270 195]);
 L('Furuta controller/1', 'torque to volts (R over Kt)/1');
-L('torque to volts (R over Kt)/1', '|V|/1');  L('|V|/1', 'volts to duty (0-255)/1');
+L('torque to volts (R over Kt)/1', 'off below Vmin/1');  L('off below Vmin/1', '|V|/1');  L('|V|/1', '+ start voltage V0/1');  L('+ start voltage V0/1', 'volts to duty (0-255)/1');
 L('volts to duty (0-255)/1', '0..255/1');  L('0..255/1', 'to uint8/1');  L('to uint8/1', 'ENA (PWM)/1');
-L('torque to volts (R over Kt)/1', 'V > 0/1');  L('torque to volts (R over Kt)/1', 'V < 0/1');
+L('off below Vmin/1', 'V > 0/1');  L('off below Vmin/1', 'V < 0/1');
 L('V > 0/1', 'IN1/1');  L('V < 0/1', 'IN2/1');
+L('Furuta controller/3', 'theta0 dot/1');  L('theta0 dot/1', '|theta0 dot|/1');
+L('V0k (moving)/1', 'arm moving?/1');  L('|theta0 dot|/1', 'arm moving?/2');  L('V0 (still)/1', 'arm moving?/3');
+L('arm moving?/1', '+ start voltage V0/2');
 
 % --- telemetry to the dashboard: 0xAA 0x55 + single [theta0 theta1 u mode], every 20 ms
 A('simulink/Signal Routing/Selector', 'theta0, theta1', 'InputPortWidth', '4', 'Indices', '[1 3]', ...
@@ -126,7 +140,8 @@ note(mdl, ['SENSORS: encoder counts -> rad (params.m, section 5: counts/rev, sig
            'pull-up): open or broken wire = e-stop. The button must ALSO cut the motor supply.'], [40 440 560 500], 'lightBlue');
 note(mdl, ['CONTROLLER: the same library block as Furuta_M3_Sim.slx (Stateflow supervisor inside), every 2 ms.'], ...
      [520 -60 1100 -40], 'lightBlue');
-note(mdl, ['ACTUATOR: V = (R/Kt)*tau_cmd; L298N: duty = |V|/12 V on ENA (0-255), direction on IN1/IN2.\n' ...
+note(mdl, ['ACTUATOR: V = (R/Kt)*tau_cmd; L298N: duty = (|V| + V0)/12 V on ENA (0-255), direction on IN1/IN2.\n' ...
+           'V0 = measured start voltage of motor + L298N (params.m); V = 0 -> IN1 = IN2 = 0 -> motor off.\n' ...
            'TELEMETRY: 0xAA 0x55 + 4 singles [theta0 theta1 u mode] every 20 ms on the USB serial port (115200).'], ...
      [600 440 1280 490], 'lightBlue');
 
@@ -210,7 +225,7 @@ L('State estimate/1', 'x_hat/1');
 
 note(sys, ['Furuta controller (Milestone 3). The SAME block runs in the simulation and on the ESP32.\n' ...
            'IN: the two encoder angles (theta1 = pi hanging), operator start / e-stop, ctrl (1 PID, 2 PP, 3 LQR).\n' ...
-           'OUT: torque command (clipped to +-0.2 N.m), hybrid mode (0 IDLE, 1 SWING_UP, 2 BALANCE, 3 SAFE), state estimate.'], ...
+           'OUT: torque command (clipped to +-tau_max (2.0 N.m)), hybrid mode (0 IDLE, 1 SWING_UP, 2 BALANCE, 3 SAFE), state estimate.'], ...
      [20 -140 900 -80], 'white');
 note(sys, ['1) STATE ESTIMATE: encoders give angles only, so the speeds are the\n' ...
            'filtered difference of the angle over one sample (25 Hz low-pass).'], [20 400 420 440], 'lightBlue');
@@ -220,7 +235,7 @@ note(sys, ['3) BALANCE: the Milestone 2 controllers, enabled only in BALANCE\n' 
            '(their states, e.g. the PID integral, reset at every catch).\n' ...
            '4) In BALANCE the balance torque is used, otherwise the supervisor''s.\n' ...
            '5) LIMIT: the torque the arm feels, tau_cmd - b_m*theta0'', is kept within\n' ...
-           '+-0.2 N.m (the motor''s own back-EMF braking is not counted).'], [880 400 1300 480], 'lightBlue');
+           '+-tau_max (2.0 N.m) (the motor''s own back-EMF braking is not counted).'], [880 400 1300 480], 'lightBlue');
 set_param(lib, 'EnableLBRepository', 'on');
 save_system(lib, fullfile(root, [lib '.slx']));
 close_system(lib, 0);
@@ -348,8 +363,8 @@ add_block('Furuta_Controller_Lib/Furuta controller', [mdl '/Furuta controller'],
 add_block('simulink/Sources/Constant', [mdl '/start (dashboard)'], 'Value', 'cmd_start', 'Position', [250 170 300 190]);
 add_block('simulink/Sources/Constant', [mdl '/e-stop (dashboard)'], 'Value', 'cmd_estop', 'Position', [250 205 300 225]);
 add_block('simulink/Sources/Constant', [mdl '/ctrl (1 PID, 2 PP, 3 LQR)'], 'Value', 'ctrl', 'Position', [250 240 300 260]);
-add_motor([mdl '/DC motor GA25-370'], [700 120 820 200]);
-add_simscape_plant([mdl '/Furuta pendulum (Simscape)'], [900 120 1070 220], 'x0_m3', true);
+add_motor([mdl '/DC motor GA25-370'], [700 120 820 200], true);   % + the ESP32 actuator and motor friction
+add_simscape_plant([mdl '/Furuta pendulum (Simscape)'], [900 120 1070 220], 'x0_m3', true, '0');   % bearing: Coulomb, below
 add_block('simulink/Sources/Pulse Generator', [mdl '/push on the pendulum'], 'PulseType', 'Time based', ...
   'Amplitude', 'push.amp', 'Period', '1e6', 'PulseWidth', '100*push.dur/1e6', 'PhaseDelay', 'push.t0', ...
   'Position', [760 260 810 290]);
@@ -361,8 +376,11 @@ L('ctrl (1 PID, 2 PP, 3 LQR)/1', 'Furuta controller/5');
 L('Furuta controller/1', 'DC motor GA25-370/1');
 L('DC motor GA25-370/1', 'Furuta pendulum (Simscape)/1');
 add_block('simulink/Sources/Constant', [mdl '/push (dashboard)'], 'Value', '0', 'Position', [760 305 810 325]);
-add_block('simulink/Math Operations/Sum', [mdl '/push sum'], 'Inputs', '++', 'Position', [840 270 860 310], 'ShowName', 'off');
+add_block('simulink/Math Operations/Sum', [mdl '/push sum'], 'Inputs', '+++', 'Position', [840 270 860 320], 'ShowName', 'off');
 L('push on the pendulum/1', 'push sum/1');  L('push (dashboard)/1', 'push sum/2');
+% pendulum bearing as measured (free decay nearly linear = Coulomb): -Tc*sign(theta1'), smoothed with tanh
+add_block('simulink/User-Defined Functions/Fcn', [mdl '/pendulum bearing (Coulomb)'], 'Expression', '-p.b1c*tanh(u(4)/0.05)', 'Position', [760 340 830 370]);
+L('Furuta pendulum (Simscape)/1', 'pendulum bearing (Coulomb)/1');  L('pendulum bearing (Coulomb)/1', 'push sum/3');
 L('push sum/1', 'Furuta pendulum (Simscape)/2');
 L('Furuta pendulum (Simscape)/1', 'DC motor GA25-370/2');
 L('Furuta pendulum (Simscape)/1', 'Encoders/1');
@@ -431,7 +449,7 @@ L('Demux/1', 'arm encoder counts/1');  L('Demux/3', 'pendulum encoder counts/1')
 L('arm encoder counts/1', 'sample theta0/1');  L('pendulum encoder counts/1', 'sample theta1/1');
 L('sample theta0/1', 'theta0/1');  L('sample theta1/1', 'theta1/1');
 note(sys, ['Encoders: the controller only gets the two angles, rounded to whole counts\n' ...
-           '(1496 counts/rev on the arm, 2400 on the pendulum, params.m section 5)\n' ...
+           '(2877 counts/rev on the arm, 2400 on the pendulum, params.m section 5)\n' ...
            'and sampled every 2 ms. The speeds are NOT measured.'], [20 170 420 220], 'lightBlue');
 end
 
@@ -497,7 +515,7 @@ note(mdl, ['Furuta_ClosedLoop  -  Milestone 2: balancing the pendulum upright wi
 note(mdl, ['CONTROLLERS (designed in controllers.m): each reads the state x and outputs a torque command [N.m].\n' ...
            '1) cascade PID (PID on theta1 + outer arm loop)   2) pole placement  u = -Kpp*x   3) LQR  u = -Klqr*x.\n' ...
            'ctrl (1, 2 or 3) picks which one drives the motor.'], [0 380 520 440], 'lightBlue');
-note(mdl, ['ACTUATOR: the command is clipped to +-0.2 N.m (Torque limit), then the\n' ...
+note(mdl, ['ACTUATOR: the command is clipped to +-tau_max (2.0 N.m) (Torque limit), then the\n' ...
            'GA25-370 DC motor model turns it into a voltage and back into shaft torque,\n' ...
            'minus the back-EMF braking b_m*theta0''.'], ...
      [560 380 1000 440], 'lightBlue');
@@ -573,16 +591,55 @@ L('motor braking b_m/1', 'shaft torque/2');  L('shaft torque/1', 'Limit +-tau_ma
 L('Limit +-tau_max/1', 'back to command/1');  L('motor braking b_m/1', 'back to command/2');
 L('back to command/1', 'tau_cmd_lim/1');
 note(sys, ['Torque limit on what the arm FEELS: the motor gives tau = tau_cmd - b_m*theta0''.\n' ...
-           'So limit (tau_cmd - b_m*theta0'') to +-0.2 N.m, then add b_m*theta0'' back.\n' ...
+           'So limit (tau_cmd - b_m*theta0'') to +-tau_max (2.0 N.m), then add b_m*theta0'' back.\n' ...
            'The motor''s own back-EMF braking is not counted against the limit.\n' ...
-           '(With the 130 rpm motor b_m = 0.114 N.m.s/rad: a plain +-0.2 N.m limit on tau_cmd\n' ...
+           '(With the measured motor b_m = 0.29 N.m.s/rad: a plain limit on tau_cmd\n' ...
            'would be eaten by the braking and the pendulum falls.)'], [20 180 520 260], 'lightBlue');
 end
 
-function add_motor(sys, pos)
+function add_motor(sys, pos, rig)
 % GA25-370 DC motor + driver.  in: tau_cmd [N.m], x (for theta0')   out: tau [N.m], V [V]
 %   V   = R/Kt*tau_cmd, limited to +-12 V        (driver)
 %   tau = Kt*(V - Ke*theta0')/R                   (motor, at the gearbox output)
+% rig = true (Furuta_M3_Sim): also the HIL actuator (off below Vmin, + start voltage V0/V0k)
+%   and the motor's friction voltage Vc, so the simulation drives the arm like the ESP32 does.
+if nargin < 3, rig = false; end
+if rig
+    add_motor(sys, pos);                       % the plain motor, then insert the rig parts
+    A = @(lib, name, varargin) add_block(lib, [sys '/' name], varargin{:});
+    L = @(a, b) add_line(sys, a, b, 'autorouting', 'smart');
+    delete_line(sys, 'Driver: torque to volts/1', 'Supply +-12 V/1');
+    delete_line(sys, 'Back-EMF Ke/1', 'V - Ke*w/2');
+    A('simulink/Discontinuities/Dead Zone', 'off below Vmin', 'LowerValue', '-hw.Vmin', 'UpperValue', 'hw.Vmin', 'Position', [90 -60 140 -30]);
+    A('simulink/Math Operations/Sign', 'sign V', 'Position', [170 -100 200 -70]);
+    A('simulink/Math Operations/Abs', '|theta0 dot|', 'Position', [170 200 200 230]);
+    A('simulink/Sources/Constant', 'V0k (moving)', 'Value', 'hw.V0k', 'Position', [170 -170 230 -150]);
+    A('simulink/Sources/Constant', 'V0 (still)', 'Value', 'hw.V0', 'Position', [170 -130 230 -110]);
+    A('simulink/Signal Routing/Switch', 'arm moving?', 'Criteria', 'u2 >= Threshold', 'Threshold', 'hw.wmove', 'Position', [260 -170 290 -110]);
+    A('simulink/Math Operations/Product', 'start voltage', 'Position', [320 -120 350 -80]);
+    A('simulink/Math Operations/Sum', '+ start voltage V0', 'Inputs', '++', 'Position', [380 -70 400 -30], 'ShowName', 'on');
+    A('simulink/User-Defined Functions/Fcn', 'friction Vc', 'Expression', 'p.motor.Vc*tanh(u/0.05)', 'Position', [170 250 240 280]);
+    A('simulink/Math Operations/Sum', 'Ke*w + Vc', 'Inputs', '++', 'Position', [250 150 270 190], 'ShowName', 'off');
+    set_param([sys '/Supply +-12 V'], 'Position', [430 -65 480 -35]);
+    L('Driver: torque to volts/1', 'off below Vmin/1');  L('off below Vmin/1', 'sign V/1');
+    L('off below Vmin/1', '+ start voltage V0/1');
+    L('theta0_dot/1', '|theta0 dot|/1');  L('|theta0 dot|/1', 'arm moving?/2');
+    L('V0k (moving)/1', 'arm moving?/1');  L('V0 (still)/1', 'arm moving?/3');
+    L('arm moving?/1', 'start voltage/1');  L('sign V/1', 'start voltage/2');
+    L('start voltage/1', '+ start voltage V0/2');  L('+ start voltage V0/1', 'Supply +-12 V/1');
+    set_param([sys '/Back-EMF Ke'], 'Gain', 'p.motor.kb*p.motor.Ke');   % braking measured on the rig (params.m)
+    L('Back-EMF Ke/1', 'Ke*w + Vc/1');  L('theta0_dot/1', 'friction Vc/1');  L('friction Vc/1', 'Ke*w + Vc/2');
+    L('Ke*w + Vc/1', 'V - Ke*w/2');
+    set_param([sys '/|theta0 dot|'], 'SampleTime', 'hw.Ts');    % the ESP32 decides "moving?" every 2 ms
+    for b = {'off below Vmin', 'sign V', '|theta0 dot|', 'arm moving?'}
+        set_param([sys '/' b{1}], 'ZeroCross', 'off');
+    end
+    note(sys, ['RIG ACTUATOR (as on the ESP32, Furuta_M3_HIL): |V| < Vmin -> 0, else |V| + V0 (arm still) or V0k (moving).\n' ...
+               'MOTOR FRICTION: Vc*sign(theta0'') volts (measured 0.7 V, motor_id_fit.m), smoothed with tanh.\n' ...
+               'BACK-EMF BRAKING: kb*Ke*theta0'' (kb = 0.65, fitted on the rig runs, params.m).'], ...
+         [20 300 600 340], 'lightBlue');
+    return
+end
 add_block('built-in/Subsystem', sys, 'Position', pos);
 A = @(lib, name, varargin) add_block(lib, [sys '/' name], varargin{:});
 L = @(a, b) add_line(sys, a, b, 'autorouting', 'smart');
@@ -687,7 +744,8 @@ close_system(mdl, 0);
 end
 
 % -------------------------------------------------------------------------
-function add_simscape_plant(sys, pos, x0name, withPush)
+function add_simscape_plant(sys, pos, x0name, withPush, b1name)
+if nargin < 5, b1name = 'p.b1'; end         % viscous pendulum bearing ('0' in Furuta_M3_Sim: Coulomb there)
 if nargin < 3, x0name = 'x0'; end            % workspace variable with the initial state
 if nargin < 4, withPush = false; end         % true: 2nd input = disturbance torque on the pendulum joint
 % Simscape Multibody Furuta pendulum.  in: tau [N.m]   out: x (4x1)
@@ -716,18 +774,25 @@ A('sm_lib/Body Elements/File Solid', 'Base (CAD)', 'ExtGeomFileName', 'cad/meshe
 % motor joint about the vertical (world z) axis, then the URDF origin of the arm link
 A('sm_lib/Joints/Revolute Joint', 'Arm joint (theta0)', 'Position', [300 180 360 260]);
 config_joint([sys '/Arm joint (theta0)'], [x0name '(1)'], [x0name '(2)'], true);
+set_param([sys '/Arm joint (theta0)'], 'DampingCoefficient', 'p.b0', 'DampingCoefficientUnits', 'N*m/(rad/s)');   % bearing friction
 A(RT, 'URDF arm origin', 'TranslationMethod', 'Cartesian', ...
-  'TranslationCartesianOffset', '[0 0 0.141]', 'TranslationCartesianOffsetUnits', 'm', ...
+  'TranslationCartesianOffset', 'p.cad.arm_xyz', 'TranslationCartesianOffsetUnits', 'm', ...
   'RotationMethod', 'RotationSequence', 'RotationSequenceAxes', 'BaseAxes', 'RotationSequence', 'XYZ', ...
-  'RotationSequenceAngles', '[1.5708 0 0.83085]', 'RotationSequenceAnglesUnits', 'rad', ...
+  'RotationSequenceAngles', 'p.cad.arm_rpy', 'RotationSequenceAnglesUnits', 'rad', ...
   'Position', [430 100 470 140]);
 FS('Arm L1 (CAD)', 'cad/meshes/L1.STL', 'p.arm', '[0.2 0.4 0.8]', [530 100 570 140]);
+% motor rotor seen through the gearbox (measured, params.m section 3): an inertia on the
+% motor shaft, centred on its axis. Only its moment about the (vertical) shaft matters.
+A('sm_lib/Body Elements/Inertia', 'Motor rotor (Jm)', 'InertiaType', 'Custom', 'Mass', '1e-3', ...
+  'CenterOfMass', '[0 0 0]', 'MomentsOfInertia', '[1 1 1]*p.motor.Jm', 'ProductsOfInertia', '[0 0 0]', ...
+  'Position', [430 260 470 300]);
 % pendulum joint at the pivot hole, about the arm's long axis (L1 z axis), 0 = upright
 A(RT, 'To pendulum pivot', 'TranslationMethod', 'Cartesian', ...
   'TranslationCartesianOffset', 'p.pivot', 'TranslationCartesianOffsetUnits', 'm', ...
   'Position', [530 200 570 240]);
 A('sm_lib/Joints/Revolute Joint', 'Pendulum joint (theta1)', 'Position', [640 340 700 420]);
 config_joint([sys '/Pendulum joint (theta1)'], [x0name '(3)'], [x0name '(4)'], withPush);
+set_param([sys '/Pendulum joint (theta1)'], 'DampingCoefficient', b1name, 'DampingCoefficientUnits', 'N*m/(rad/s)');   % bearing friction
 FS('Pendulum L2 (CAD)', 'cad/meshes/L2.STL', 'p.pend', '[0.85 0.2 0.2]', [770 340 810 380]);
 
 A('nesl_utility/Simulink-PS Converter', 'tau to PS', 'Unit', 'N*m', 'Position', [100 212 120 228]);
@@ -748,6 +813,7 @@ pl(w, frame('Mechanism Configuration'));  pl(w, frame('Solver Configuration'));
 pl(w, ja.LConn(1));
 pl(w, frame('Base (CAD)'));
 t = P('URDF arm origin');   pl(ja.RConn(1), t.LConn(1));  pl(t.RConn(1), frame('Arm L1 (CAD)'));
+pl(ja.RConn(1), frame('Motor rotor (Jm)'));
 r = P('To pendulum pivot'); pl(t.RConn(1), r.LConn(1));   pl(r.RConn(1), jp.LConn(1));
 pl(jp.RConn(1), frame('Pendulum L2 (CAD)'));
 cv = P('tau to PS');  pl(cv.RConn(1), ja.LConn(2));
