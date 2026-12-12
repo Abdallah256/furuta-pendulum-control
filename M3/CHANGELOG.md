@@ -2,6 +2,17 @@
 
 Dated history of the MATLAB/Simulink work. Older versions are kept as separate folders (`V1`, `V1.5`, `V2`, `V3`) next to `V4`.
 
+## 2026-12-12 – V5: less vibration while balancing (TA feedback)
+- Rig recordings (2026-12-07) while balancing: the torque command flipped sign ~27 times/s and jumped ~2 N·m between 20 ms samples (u rms 1.5–1.6 N·m, at the 2 N·m limit 20–25 % of the time) – the vibration the TA saw. Cause: encoder-speed noise (one count = ~1.3 rad/s at 500 Hz) times the speed gains.
+- New `p.hw.fcb` = 15 Hz: extra low-pass on the two speeds, used ONLY in BALANCE (block "speed low-pass (balance)" in the library's balance subsystem, `make_models.m`). The swing-up keeps the 25 Hz speeds (10–18 Hz on all speeds broke the catch).
+- LQR: R = 1/τmax² → 4/τmax². K = [−2.86 −1.35 −27.6 −2.33] (was [−5.73 −2.16 −43.3 −3.67]). Same slow poles (−6.2 ± 4.1j, −10); the fast pole −48 → −28. ×6 and ×8 missed R1 (settling 1.01 / 1.04 s).
+- Simulation (Furuta_M3_Sim, LQR, balance 4–8 s): torque step rms 0.62 → 0.077 N·m, u rms 0.54 → 0.19 N·m, θ1 rms unchanged (1.5°). PID 0.146 → 0.039, PP 0.247 → 0.052 N·m.
+- M2: all three meet R1–R5, 36/36 plants stable. Loop margins with the 15 Hz filter: PID 50° / 31 ms, PP 56° / 40 ms, LQR 57° / 25 ms (LQR without filter: 71° / 35 ms; old LQR 78° / 24 ms).
+- M3: all catch at 1.70 s, push recovery 3.9 / 4.0 / 3.8 s (PID was 2.4 s), e-stop and soft-limit pass. HIL code generates; COM4 set again after make_models.
+- Rig 2026-12-13 (LQR): balanced 25.7 s, torque jumps −29 %, flips 25.7 → 17.4 /s, θ1 rms 4.8 → 5.7°. Much less than the simulated −88 %: the pendulum itself oscillates (±12° at ~1.5 Hz).
+- Start voltage V0/V0k now fades in over the first `p.hw.Vramp` = 0.5 V of the command (was a step: 6.6 V jolt at every torque sign change). HIL and Furuta_M3_Sim. Sim: all three catch at 1.70 s and pass the push (1.0 V made PID fall). Flashed; rig test pending.
+- Rig A/B (first 10 s of balance): 15 Hz filter cut torque jumps 30–37 % but raised θ1 sway (LQR 3.3 → 5.5°, PP 3.1 → 4.5° rms); Vramp changed nothing measurable. Test build: filter OFF (`p.hw.fcb` = 1e6), LQR R ×4 and Vramp kept. Flashed 2026-12-13.
+
 ## 2026-12-07 – V4, update 4: model with the measured motor
 - `params.m`: R = 6.6 Ω, Ke = Kt = 1.39 V·s/rad, b_m = 0.29 N·m·s/rad (was 8 / 0.88 / 0.114), new `p.motor.Jm` = 1.0e-2 kg·m² (rotor through the gearbox, ±50 %), added to `p.I0`. Simscape plant: new "Motor rotor (Jm)" Inertia block on the motor shaft. M1 check: Simscape vs equations still agree to 1e-5 rad.
 - Open-loop poles upright now 0, −29, −12.0, +11.1 (the motor pole was −1564: the arm is ~70× heavier than in the datasheet model).

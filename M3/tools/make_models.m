@@ -103,6 +103,11 @@ A('simulink/Sources/Constant', 'V0 (still)', 'Value', 'hw.V0', 'Position', [840 
 A('simulink/Signal Routing/Switch', 'arm moving?', 'Criteria', 'u2 >= Threshold', 'Threshold', 'hw.wmove', ...
   'Position', [900 -80 930 -20]);
 A('simulink/Math Operations/Sum', '+ start voltage V0', 'Inputs', '++', 'Position', [925 30 945 60]);
+% V5: the start voltage fades in over the first hw.Vramp volts of |V| (was a full V0 step at every
+% zero crossing of the torque = a 2*V0 = 6.6 V jolt each time the command changed sign)
+A('simulink/Math Operations/Gain', '|V| over Vramp', 'Gain', '1/hw.Vramp', 'Position', [890 -150 930 -120]);
+A('simulink/Discontinuities/Saturation', 'ramp 0..1', 'UpperLimit', '1', 'LowerLimit', '0', 'Position', [945 -150 975 -120]);
+A('simulink/Math Operations/Product', 'faded start voltage', 'Position', [990 -100 1020 -60]);
 A('simulink/Math Operations/Gain', 'volts to duty (0-255)', 'Gain', '255/p.motor.V', 'Position', [950 30 1020 60]);
 A('simulink/Discontinuities/Saturation', '0..255', 'UpperLimit', '255', 'LowerLimit', '0', 'Position', [1050 30 1090 60]);
 A('simulink/Signal Attributes/Data Type Conversion', 'to uint8', 'OutDataTypeStr', 'uint8', 'Position', [1110 30 1150 60]);
@@ -118,7 +123,8 @@ L('off below Vmin/1', 'V > 0/1');  L('off below Vmin/1', 'V < 0/1');
 L('V > 0/1', 'IN1/1');  L('V < 0/1', 'IN2/1');
 L('Furuta controller/3', 'theta0 dot/1');  L('theta0 dot/1', '|theta0 dot|/1');
 L('V0k (moving)/1', 'arm moving?/1');  L('|theta0 dot|/1', 'arm moving?/2');  L('V0 (still)/1', 'arm moving?/3');
-L('arm moving?/1', '+ start voltage V0/2');
+L('|V|/1', '|V| over Vramp/1');  L('|V| over Vramp/1', 'ramp 0..1/1');
+L('arm moving?/1', 'faded start voltage/1');  L('ramp 0..1/1', 'faded start voltage/2');  L('faded start voltage/1', '+ start voltage V0/2');
 
 % --- telemetry to the dashboard: 0xAA 0x55 + single [theta0 theta1 u mode], every 20 ms
 A('simulink/Signal Routing/Selector', 'theta0, theta1', 'InputPortWidth', '4', 'Indices', '[1 3]', ...
@@ -333,8 +339,20 @@ A('simulink/Math Operations/Gain', 'LQR  -Klqr*x', 'Gain', '-c.lqr.K', ...
   'Multiplication', 'Matrix(K*u)', 'Position', [420 220 520 260]);
 A('simulink/Signal Routing/Multiport Switch', 'Controller select', 'Inputs', '3', 'Position', [620 -40 660 270]);
 A('built-in/Outport', 'u_bal', 'Position', [710 113 740 127]);
+% Extra low-pass on the two SPEEDS, used only while balancing (hw.fcb). The encoder speeds are
+% noisy (one count = a jump of ~1.3 rad/s at 500 Hz); the gains turned that noise into torque
+% chatter on the rig. The swing-up keeps the 25 Hz speeds: it needs them fast to catch.
+A('simulink/Discrete/Discrete Filter', 'speed low-pass (balance)', 'Numerator', '1-exp(-2*pi*hw.fcb*hw.Ts)', ...
+  'Denominator', '[1 -exp(-2*pi*hw.fcb*hw.Ts)]', 'SampleTime', 'hw.Ts', 'Position', [-120 120 -40 160]);
+A('simulink/Math Operations/Gain', 'angles', 'Gain', 'diag([1 0 1 0])', 'Multiplication', 'Matrix(K*u)', 'Position', [-120 20 -60 50]);
+A('simulink/Math Operations/Gain', 'filtered speeds', 'Gain', 'diag([0 1 0 1])', 'Multiplication', 'Matrix(K*u)', 'Position', [0 120 60 160]);
+A('simulink/Math Operations/Sum', 'x for balance', 'Inputs', '++', 'Position', [100 40 120 100]);
+set_param([sys '/x_hat'], 'Position', [-200 43 -170 57]);
+L('x_hat/1', 'angles/1');  L('x_hat/1', 'speed low-pass (balance)/1');
+L('speed low-pass (balance)/1', 'filtered speeds/1');
+L('angles/1', 'x for balance/1');  L('filtered speeds/1', 'x for balance/2');
 L('th0_ref/1', '[1;0;0;0]/1');
-L('x_hat/1', 'error from held arm/1');  L('[1;0;0;0]/1', 'error from held arm/2');
+L('x for balance/1', 'error from held arm/1');  L('[1;0;0;0]/1', 'error from held arm/2');
 L('error from held arm/1', 'e = theta1 - theta1_ref/1');  L('error from held arm/1', 'theta1_dot/1');
 L('e = theta1 - theta1_ref/1', 'Kp/1');  L('e = theta1 - theta1_ref/1', 'Integral/1');  L('Integral/1', 'Ki/1');  L('theta1_dot/1', 'Kd/1');
 L('Kp/1', 'PID/1');  L('Ki/1', 'PID/2');  L('Kd/1', 'PID/3');
@@ -611,7 +629,8 @@ if rig
     delete_line(sys, 'Driver: torque to volts/1', 'Supply +-12 V/1');
     delete_line(sys, 'Back-EMF Ke/1', 'V - Ke*w/2');
     A('simulink/Discontinuities/Dead Zone', 'off below Vmin', 'LowerValue', '-hw.Vmin', 'UpperValue', 'hw.Vmin', 'Position', [90 -60 140 -30]);
-    A('simulink/Math Operations/Sign', 'sign V', 'Position', [170 -100 200 -70]);
+    A('simulink/Math Operations/Gain', 'V over Vramp', 'Gain', '1/hw.Vramp', 'Position', [120 -100 150 -70]);
+    A('simulink/Discontinuities/Saturation', 'sign V', 'UpperLimit', '1', 'LowerLimit', '-1', 'Position', [170 -100 200 -70]);  % V5: faded sign (hw.Vramp)
     A('simulink/Math Operations/Abs', '|theta0 dot|', 'Position', [170 200 200 230]);
     A('simulink/Sources/Constant', 'V0k (moving)', 'Value', 'hw.V0k', 'Position', [170 -170 230 -150]);
     A('simulink/Sources/Constant', 'V0 (still)', 'Value', 'hw.V0', 'Position', [170 -130 230 -110]);
@@ -621,7 +640,7 @@ if rig
     A('simulink/User-Defined Functions/Fcn', 'friction Vc', 'Expression', 'p.motor.Vc*tanh(u/0.05)', 'Position', [170 250 240 280]);
     A('simulink/Math Operations/Sum', 'Ke*w + Vc', 'Inputs', '++', 'Position', [250 150 270 190], 'ShowName', 'off');
     set_param([sys '/Supply +-12 V'], 'Position', [430 -65 480 -35]);
-    L('Driver: torque to volts/1', 'off below Vmin/1');  L('off below Vmin/1', 'sign V/1');
+    L('Driver: torque to volts/1', 'off below Vmin/1');  L('off below Vmin/1', 'V over Vramp/1');  L('V over Vramp/1', 'sign V/1');
     L('off below Vmin/1', '+ start voltage V0/1');
     L('theta0_dot/1', '|theta0 dot|/1');  L('|theta0 dot|/1', 'arm moving?/2');
     L('V0k (moving)/1', 'arm moving?/1');  L('V0 (still)/1', 'arm moving?/3');
@@ -634,7 +653,7 @@ if rig
     for b = {'off below Vmin', 'sign V', '|theta0 dot|', 'arm moving?'}
         set_param([sys '/' b{1}], 'ZeroCross', 'off');
     end
-    note(sys, ['RIG ACTUATOR (as on the ESP32, Furuta_M3_HIL): |V| < Vmin -> 0, else |V| + V0 (arm still) or V0k (moving).\n' ...
+    note(sys, ['RIG ACTUATOR (as on the ESP32, Furuta_M3_HIL): |V| < Vmin -> 0, else |V| + V0 (arm still) or V0k (moving), faded in over the first Vramp volts.\n' ...
                'MOTOR FRICTION: Vc*sign(theta0'') volts (measured 0.7 V, motor_id_fit.m), smoothed with tanh.\n' ...
                'BACK-EMF BRAKING: kb*Ke*theta0'' (kb = 0.65, fitted on the rig runs, params.m).'], ...
          [20 300 600 340], 'lightBlue');

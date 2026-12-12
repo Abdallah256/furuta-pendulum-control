@@ -105,6 +105,9 @@ p.hw.cpr0 = round(11*4*p.motor.N);  % arm: GA25-370 motor encoder, 11 pulses/rev
                                     %      = ~2877 counts per arm revolution
 p.hw.cpr1 = 600*4;            % pendulum: 600 ppr optical encoder x4 = 2400 counts/rev (rubric: >= 360 ppr)
 p.hw.fc   = 25;               % cut-off of the speed filter (filtered difference of the encoder angle) [Hz]
+p.hw.fcb  = 1e6;              % 2026-12-13 rig A/B: OFF (15 Hz cut torque jumps ~1/3 but raised theta1 sway 3.3 -> 5.5 deg). extra speed low-pass used ONLY while balancing [Hz] (1e6 = off). Added 2026-12-12
+                              % after the TA saw the rig vibrate: the encoder-speed noise times the gains made
+                              % the torque flip between about +-2 N.m every sample. Simulation: torque jumps -89 %.
 % ESP32 pins (Furuta_M3_HIL.slx). Defaults: change them to the real wiring,
 % then run make_models('M3') so the HIL model picks them up.
 p.hw.pin.enc0 = [32 33];      % arm (motor) encoder A, B
@@ -125,6 +128,9 @@ p.hw.V0k  = 0.7;              % kinetic friction voltage, used instead of V0 onc
 p.hw.wmove = 0.5;             % arm speed above which it counts as moving [rad/s]. With V0 also while moving the rig
                               % arm was over-driven (swung to +-125 deg and hit the 180 deg limit, 2026-12-07).
 p.hw.Vmin = 0.05;            % |V| below this -> motor off, so a near-zero command does not stall-hum at V0
+p.hw.Vramp = 0.5;            % V5 (2026-12-13): V0/V0k fade in linearly over the first Vramp volts of |V| instead of
+                              % a step. The step gave a 6.6 V jolt at every torque zero crossing (rig shaking while balancing).
+                              % 0.5 V = 0.1 N*m: swing-up commands (~1 N*m) still get full V0. Sim: 1.0 V lost the catch with PID; 0.5 V all pass.
 
 % short names used in the TA model
 % The Allen key is BENT (short leg along the pivot axis), not a thin straight rod, so

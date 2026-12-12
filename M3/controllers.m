@@ -76,7 +76,10 @@ w1_max  = deg2rad(100);                    % pendulum may turn at up to 100 deg/
 % than in the CAD (M2_control.m section 9); this weight makes it robust.
 % (With the measured motor, 15 deg / 200 deg/s left only 27 of the 36 plants stable.)
 c.lqr.Q = diag([1/th0_max^2, 0, 1/th1_max^2, 1/w1_max^2]);
-c.lqr.R = 1/p.tau_max^2;                   % torque up to tau_max
+c.lqr.R = 4/p.tau_max^2;                   % torque is 4x more "expensive" than Bryson's rule (tau_max).
+                                           % Same slow poles (-6.2 +- 4.1j, -10), but the very fast pole -48 -> -28:
+                                           % smaller speed gains, so less encoder noise reaches the motor (the rig
+                                           % vibrated with R = 1/tau_max^2). x6 / x8 missed the 1 s settling (1.01 / 1.04 s).
 c.lqr.K = lqr(A, B, c.lqr.Q, c.lqr.R);
 c.lqr.poles = eig(A - B*c.lqr.K).';
 
