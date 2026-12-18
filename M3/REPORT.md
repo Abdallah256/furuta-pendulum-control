@@ -12,9 +12,10 @@ Team: **[team number / name]** · Section: **[section]** · Date: 18 December 20
 Milestones 1 and 2 (submitted 20 November 2026) gave the nonlinear and linear Furuta model and three balance controllers: cascade PID, pole placement and LQR. This report covers **Milestone 3**: turning those controllers into a complete hybrid system that runs on the real pendulum.
 
 - **Rig identification.** The motor, bearing friction and driver dead zone were measured on our own rig. The models used in this milestone include them.
+- **Motor change.** The first 130 rpm gearmotor had gearbox play that made every controller shake. It was replaced by the 250 rpm version of the same motor (34:1). The model, the gains and the swing-up were re-derived for it from `params.m`.
 - **Swing-up.** An energy-based controller swings the pendulum up from hanging at rest.
 - **Hybrid supervisor.** A Stateflow chart (IDLE / SWING_UP / BALANCE / SAFE) catches the pendulum inside a capture region on $\theta_1$ and $\dot\theta_1$, hands over to the selected balance controller, swings up again after a fall, and goes to SAFE on an e-stop or the arm soft limit.
-- **Hardware-in-the-loop.** The same Simulink controller block, chart included, runs on an ESP32 at 500 Hz. All three controllers swing the real pendulum up (catch 1.4–1.8 s after START) and balance it.
+- **Hardware-in-the-loop.** The same Simulink controller block, chart included, runs on an ESP32 at 500 Hz. All three controllers swing the real pendulum up (catch 1.2–2.0 s after START) and balance it; pole placement holds θ1 within 0.85° rms.
 - **Dashboard and twin.** A MATLAB dashboard shows θ0, θ1, u and the active state, with START / STOP / E-STOP, and a 3D digital twin moved by the measured encoder angles.
 - **Simulation vs experiment.** The rig and the simulation are overlaid for the swing-up, the balance and a push. The swing-up and catch agree well, and the balance differences are explained.
 
@@ -63,7 +64,7 @@ Milestones 1 and 2 (submitted 20 November 2026) gave the nonlinear and linear Fu
 | 2026-12-06 | Rig wired; encoder and motor directions checked; hardware e-stop | [#] |
 | 2026-12-07 | Motor identified on the rig; first swing-up and balance on hardware; all three controllers balance; first push tests | [#] |
 | 2026-12-13 | Vibration reduction after TA feedback: speed filter, start-voltage ramp, softer LQR | [#] |
-| 2026-12-18 | LQR retuned (R × 8, arm 40°); push tests; simulation vs rig comparison; this report | [#] |
+| 2026-12-18 | LQR retuned (R × 8, arm 40°); push tests; gearbox play found → motor changed to 250 rpm (34:1), gains and swing-up re-derived, all three controllers re-tested; simulation vs rig comparison; this report | [#] |
 
 ---
 
@@ -102,19 +103,21 @@ $$
 **Linear model about upright** (with the rig-identified motor of Section 4, $\tau = \tau_{cmd} - b_m\dot\theta_0$):
 
 $$
-A = \begin{bmatrix} 0 & 1 & 0 & 0\\ 0 & -11.68 & -0.406 & 0.003\\ 0 & 0 & 0 & 1\\ 0 & 11.48 & 133.04 & -0.938\end{bmatrix},\quad
-B = \begin{bmatrix}0\\ 39.88\\ 0\\ -39.22\end{bmatrix}.
+A = \begin{bmatrix} 0 & 1 & 0 & 0\\ 0 & -11.58 & -1.489 & 0.011\\ 0 & 0 & 0 & 1\\ 0 & 11.39 & 134.10 & -0.946\end{bmatrix},\quad
+B = \begin{bmatrix}0\\ 146.3\\ 0\\ -143.9\end{bmatrix}.
 $$
 
-Eigenvalues 0, −12.34, −11.34, **+11.07** (upright is unstable, time constant 90 ms). The system is controllable and observable (rank 4).
+These numbers are for the fitted 250 rpm motor (Section 4). Eigenvalues 0, −12.74, −10.88, **+11.09** (upright is unstable, time constant 90 ms). The system is controllable and observable (rank 4).
 
-**Balance controllers carried into Milestone 3** (designed by the Figure 2 procedure in Milestone 2; the LQR was retuned on the rig in Milestone 3, Section 8):
+**Balance controllers carried into Milestone 3.** The design procedure is the one of Milestone 2 (Figure 2): the same pole specifications for PID and PP and the same Bryson weights for the LQR. The LQR was retuned on the rig in Milestone 3 (Section 8), and all gains were recomputed for the 250 rpm motor:
 
 | Controller | Law | Gains | Closed-loop poles |
 |---|---|---|---|
-| Cascade PID | $\theta_{1,ref} = K_a\theta_0 + K_b\dot\theta_0$, PID on $e = \theta_1 - \theta_{1,ref}$ | $K_p$ 22.86, $K_i$ 119.06, $K_d$ 1.081, $K_a$ −0.049, $K_b$ −0.0194 | −10 ± 10j, −12.3, −2.5 ± 2.5j |
-| Pole placement | $\tau = -K\mathbf x$ | $[-1.749\ \ -0.913\ \ -18.73\ \ -1.559]$ | −5 ± 5j, −15, −12.3 |
-| LQR | $\tau = -K\mathbf x$ | $[-1.013\ \ -0.865\ \ -19.46\ \ -1.637]$ | −22.5, −9.96, −5.57, −4.29 |
+| Cascade PID | $\theta_{1,ref} = K_a\theta_0 + K_b\dot\theta_0$, PID on $e = \theta_1 - \theta_{1,ref}$ | $K_p$ 6.336, $K_i$ 32.84, $K_d$ 0.302, $K_a$ −0.0499, $K_b$ −0.0196 | −10 ± 10j, −12.7, −2.5 ± 2.5j |
+| Pole placement | $\tau = -K\mathbf x$ | $[-0.492\ \ -0.253\ \ -5.200\ \ -0.432]$ | −5 ± 5j, −15, −12.7 |
+| LQR | $\tau = -K\mathbf x$ | $[-0.527\ \ -0.313\ \ -7.120\ \ -0.604]$ | −34.6, −10.0, −4.54 ± 2.98j |
+
+The PID and PP gains are 3.6× smaller than with the 130 rpm motor (e.g. $K_p$ 22.86 → 6.34) because one N·m now accelerates the arm 3.7× more ($B_2$ = 146 instead of 39.9).
 
 ---
 
@@ -125,16 +128,16 @@ Eigenvalues 0, −12.34, −11.34, **+11.07** (upright is unstable, time constan
 | Base | MDF box; the motor stands vertical in a 3D-printed bracket |
 | Arm | 3D-printed encoder holder on the motor shaft (brass coupler) |
 | Pendulum | 5 mm steel Allen key (legs 118.15 × 33.4 mm) in an aluminium coupler on the encoder shaft |
-| Motor | GA25-370, 12 V, 130 rpm, gear ratio ≈ 65:1, with its own encoder for $\theta_0$ (2877 counts/rev, 0.125°) |
+| Motor | GA25-370, 12 V, **250 rpm**, gear ratio 34:1, with its own encoder for $\theta_0$ (1496 counts/rev, 0.24°). Until 2026-12-18 the 130 rpm version (≈ 65:1, 2877 counts/rev) |
 | Pendulum encoder | 600 ppr optical, ×4 quadrature = **2400 counts/rev** (0.15°), above the required 360 ppr |
 | Electronics | ESP32-WROOM (Simulink hardware target), L298N motor driver, 12 V supply |
 | Safety | **hardware e-stop** that cuts the 12 V supply; the e-stop contact is also read on pin D13 (a broken wire reads as e-stop); **soft limit** $|\theta_0| > 180°$ → SAFE (motor off) |
 
 Wiring (pins, encoder and motor directions) is documented in `WIRING.md`.
 
-**Identified on the rig during Milestone 3.** The simulation used to design the swing-up must reproduce the real arm, so these values were measured:
+**Identified on the rig during Milestone 3.** The simulation used to design the swing-up must reproduce the real arm, so these values were measured on the first (130 rpm) motor:
 
-| Parameter | Value | Method |
+| Parameter | 130 rpm motor (measured) | Method |
 |---|---|---|
 | $K_e = K_t$ | 1.39 V·s/rad | steady arm speed at several voltages (`tools/motor_id`, `motor_id_fit.m`) |
 | $b_m = K_tK_e/R$ | 0.293 N·m·s/rad | computed, $R$ = 6.6 Ω (multimeter) |
@@ -144,7 +147,18 @@ Wiring (pins, encoder and motor directions) is documented in `WIRING.md`.
 | start voltage | 2.9–3.6 V still, 0.7 V moving | voltage ramp on the rig |
 | back-EMF braking in fast moves | 0.65 $K_e$ | fitted on a recorded swing-up |
 
-The motor rotor through the 65:1 gearbox is about 170× the inertia of the printed arm, the encoder and the pendulum together. It dominates the arm dynamics, so every Milestone 3 design uses the model **with** the motor.
+**Motor change (2026-12-18).** On 2026-12-18 every controller, including the unchanged PID, balanced worse than on 2026-12-13 and saturated the torque more often, and the arm had play that could not be tightened out. The arm encoder sits on the motor shaft, before the gearbox, so it cannot see gearbox play: the controller then acts on an arm angle that is not the real one. The motor was replaced by the **250 rpm** version of the same GA25-370 (same rotor and winding, gear ratio $N$ = 34 instead of 65.4). Its values follow from the measured ones by the gear ratio $r = 34/65.4 = 0.52$ ($K_e, K_t \propto N$, $J_m \propto N^2$); the start voltage was measured again (`tools/rig_test`):
+
+| Parameter | 250 rpm motor (used now) |
+|---|---|
+| $K_e = K_t$ | 0.723 V·s/rad |
+| $b_m = K_tK_e/R$ | 0.079 N·m·s/rad |
+| $J_m$ (through the gearbox) | 6.8 × 10⁻³ kg·m² ($I_0$ = 6.9 × 10⁻³, was 25.1 × 10⁻³) |
+| stall torque / $\tau_{max}$ | 1.31 N·m / **1.04 N·m** (80 %) |
+| no-load arm speed | 16.6 rad/s (was ≈ 8) |
+| start voltage | 3.6 V (+) / 1.7 V (−) still |
+
+The motor rotor through the gearbox is still about 46× the inertia of the printed arm, the encoder and the pendulum together (170× with the 130 rpm motor). It dominates the arm dynamics, so every Milestone 3 design uses the model **with** the motor. In `params.m` one line, `p.motor.rpm = 250` (or 130), selects the motor; all gains are recomputed from it.
 
 ---
 
@@ -161,7 +175,7 @@ The swing-up and the supervisor follow the **standard control-system design proc
 | H3 | Recover from a fall automatically | release at $|\theta_1| > 45°$ → SWING_UP (§7) |
 | H4 | Stop safely on an e-stop or if the arm runs too far | SAFE state checked first + hardware e-stop (§7) |
 | H5 | The controller that was simulated is the one that runs on the hardware | one shared library block (§7.1) |
-| R1–R5 | Balance: settling < 1.3 s, ζ ≥ 0.7, phase margin ≥ 45°, $|\tau| \le 2$ N·m, arm within ±35° | all three controllers (§8) |
+| R1–R5 | Balance: settling < 1.3 s, ζ ≥ 0.7, phase margin ≥ 45°, $|\tau| \le \tau_{max}$ (1.04 N·m), arm within ±35° | all three controllers (§8) |
 
 ---
 
@@ -176,17 +190,19 @@ $$
 From the equations of motion, $\dot E \approx -h\cos\theta_1\,\dot\theta_1\,\ddot\theta_0$. Accelerating the arm with $\tau \propto (E - E_{ref})\,\dot\theta_1\cos\theta_1$ therefore makes $E$ approach $E_{ref}$ on every swing. The law used in the PUMP state is
 
 $$
-\tau = \operatorname{sat}_{\pm1.5}\!\big(k_E(E - E_{ref})\,\dot\theta_1\cos\theta_1 - k_{p0}\theta_0 - k_d\dot\theta_0\big) + \tfrac12 b_m\dot\theta_0 .
+\tau = \operatorname{sat}_{\pm0.41}\!\big(k_E(E - E_{ref})\,\dot\theta_1\cos\theta_1 - k_{p0}\theta_0 - k_d\dot\theta_0\big) + \tfrac12 b_m\dot\theta_0 .
 $$
 
-| Setting | Value | Reason |
+The settings were first tuned on the 130 rpm motor (values in brackets) and then re-tuned in simulation for the 250 rpm motor:
+
+| Setting | 250 rpm (130 rpm) | Reason |
 |---|---|---|
-| $k_E$ | 30 | pumping gain (the heavy arm needs a strong push) |
-| $E_{ref}$ | $0.03\,m_1gl_1$ | slightly above upright, so the pendulum arrives slowly (≈ 2.8 rad/s) and friction cannot stop it just short. 0.30 made it spin over the top at 8–9 rad/s on the rig |
-| $k_{p0}$, $k_d$ | 0.3, 0.03 | pull the arm back towards 0 and damp it while swinging |
-| saturation | ±1.5 N·m | pump limit, below $\tau_{max}$ |
+| $k_E$ | 40 (30) | pumping gain |
+| $E_{ref}$ | $0.10\,m_1gl_1$ ($0.03\,m_1gl_1$) | slightly above upright, so the pendulum arrives slowly and friction cannot stop it just short. With the lighter arm 0.03 left the swing stuck 21–26° below upright; 0.30 made it spin over the top at 8–9 rad/s on the rig |
+| $k_{p0}$, $k_d$ | 0.083, 0.0083 (0.3, 0.03) | pull the arm back towards 0 and damp it while swinging; scaled with the arm inertia $I_0$ (× 0.28) |
+| saturation | ±0.41 N·m (±1.5) | pump limit, below $\tau_{max}$; scaled with $I_0$ so the arm moves as before |
 | $\tfrac12 b_m\dot\theta_0$ | half back-EMF compensation | full compensation was positive feedback on the arm speed (the real braking is weaker) and the arm ran away on the rig |
-| KICK | 0.5 N·m for 0.2 s | a pendulum hanging at rest has no swing to pump |
+| KICK | 0.26 N·m for 0.2 s (0.5 N·m) | a pendulum hanging at rest has no swing to pump. The kick must beat the motor's start voltage, which does not scale with the gear ratio, so it keeps the old kick **voltage**: a kick scaled with the inertia (0.14 N·m) did not move the new motor on the rig |
 
 ---
 
@@ -199,7 +215,7 @@ $$
 1. **State estimate.** The encoders give angles only. Each speed is the angle difference over one sample, low-pass filtered at 25 Hz. $\theta_1$ is wrapped to $[-\pi, \pi)$.
 2. **Supervisor (Stateflow).** Picks the mode and computes the swing-up torque inside the chart.
 3. **Balance controllers.** PID / PP / LQR in an *enabled subsystem* that runs only in BALANCE, so the PID integral restarts at every catch. They act on the error from the arm angle held at the catch, which then decays to 0 (time constant 2 s).
-4. **Torque selection and limit.** $\tau_{cmd} - b_m\dot\theta_0$ is kept within ±2.0 N·m.
+4. **Torque selection and limit.** $\tau_{cmd} - b_m\dot\theta_0$ is kept within ±$\tau_{max}$ = ±1.04 N·m.
 
 ### 7.2 States, guards and transitions
 
@@ -216,12 +232,12 @@ IDLE ──[start && ~estop]──► RUN ┌ SWING_UP ┌ KICK ──after(0.2 
 | State | mode | Control law executed |
 |---|---|---|
 | IDLE | 0 | τ = 0, waiting for START |
-| SWING_UP / KICK | 1 | τ = 0.5 N·m for 0.2 s |
+| SWING_UP / KICK | 1 | τ = 0.26 N·m for 0.2 s |
 | SWING_UP / PUMP | 1 | energy-pumping law of §6 (computed inside the chart) |
 | BALANCE | 2 | the selected stabilising controller: PID, PP or LQR (§3, §8) |
 | SAFE | 3 | τ = 0, motor off, until the e-stop is released and STOP is pressed |
 
-- **Capture region (guard into BALANCE):** $|\theta_1| < 20°$ **and** $|\dot\theta_1| < 4$ rad/s. The rate condition matters: on the rig, a pendulum arriving at ~6 rad/s drove the arm to the motor's top speed (~8 rad/s) while catching, and it was lost.
+- **Capture region (guard into BALANCE):** $|\theta_1| < 20°$ **and** $|\dot\theta_1| < 4$ rad/s. The rate condition matters: on the rig (130 rpm motor), a pendulum arriving at ~6 rad/s drove the arm to the motor's top speed (~8 rad/s) while catching, and it was lost.
 - **Release (fall-back to SWING_UP):** $|\theta_1| > 45°$. The pendulum is swung up and caught again.
 - **Safety transitions (checked first):** an e-stop, or the arm beyond ±180° (the pendulum-encoder cable rides on the arm), leads to **SAFE**. The e-stop button also cuts the 12 V in hardware, so the motor stops even if the software hangs.
 
@@ -231,7 +247,7 @@ This is a hybrid system in the MCT411 sense: discrete modes with guards on conti
 
 ## 8. Balance controllers retuned on the hardware
 
-On the rig the original LQR ($R = 1/\tau_{max}^2$, arm 20°, $K = [-5.73\ -2.16\ -43.3\ -3.67]$) vibrated the most of the three controllers. The vibration ranks with the $\dot\theta_1$ gain, because the speed is a noisy encoder difference (one count ≈ 1.3 rad/s at 500 Hz).
+On the rig (130 rpm motor) the original LQR ($R = 1/\tau_{max}^2$, arm 20°, $K = [-5.73\ -2.16\ -43.3\ -3.67]$) vibrated the most of the three controllers. The vibration ranks with the $\dot\theta_1$ gain, because the speed is a noisy encoder difference (one count ≈ 1.3 rad/s at 500 Hz).
 
 **LQR retuning (Bryson's rule [4], then torque made 8× more expensive):**
 
@@ -241,19 +257,19 @@ On the rig the original LQR ($R = 1/\tau_{max}^2$, arm 20°, $K = [-5.73\ -2.16\
 | $\dot\theta_0$ | not penalised | $Q_{22} = 0$ |
 | $\theta_1$ | 10° | $Q_{33} = 32.8$ |
 | $\dot\theta_1$ | 100°/s | $Q_{44} = 0.328$ |
-| $\tau$ | $\tau_{max}$ = 2.0 N·m, × 8 | $R = 8/\tau_{max}^2 = 2.0$ |
+| $\tau$ | $\tau_{max}$, × 8 | $R = 8/\tau_{max}^2$ (2.0 for 2.0 N·m; **7.40** for the 250 rpm motor's 1.04 N·m) |
 
-This lowers the $\dot\theta_1$ gain from 3.67 to 1.64. In the rig-matched simulation the torque chatter dropped by 34 %, with the catch and the push recovery unchanged. The cost is a slower settling (1.26 s), so R1 was relaxed from 1.0 s to 1.3 s.
+On the 130 rpm motor this lowered the $\dot\theta_1$ gain from 3.67 to 1.64; in the rig-matched simulation the torque chatter dropped by 34 %, with the catch and the push recovery unchanged. The cost was a slower settling (1.26 s), so R1 was relaxed from 1.0 s to 1.3 s. The same weights give $K = [-0.527\ -0.313\ -7.12\ -0.604]$ for the 250 rpm motor.
 
-**Re-check of all three controllers after the change (`M2_control.m`):**
+**Re-check of all three controllers for the 250 rpm motor (`M2_control.m`):**
 
-| Controller | Gain may drop by | Phase margin | Delay margin | Stable plants (of 36) | R1–R5 |
-|---|---|---|---|---|---|
-| Cascade PID | 6.9 dB | **51.4°** | 37.9 ms | 36 | met |
-| Pole placement | 6.4 dB | **57.7°** | 46.2 ms | 36 | met |
-| LQR | 7.5 dB | **67.7°** | 44.2 ms | 36 | met |
+| Controller | Gain may drop by | Phase margin | Delay margin | Settling (10° start) | Stable plants (of 36) | R1–R5 |
+|---|---|---|---|---|---|---|
+| Cascade PID | 7.0 dB | **52.0°** | 37.6 ms | 0.96 s | 36 | met |
+| Pole placement | 6.5 dB | **58.3°** | 45.6 ms | 0.96 s | 36 | met |
+| LQR | 9.1 dB | **75.9°** | 34.4 ms | 1.14 s | 36 | met |
 
-The loop is broken at the motor input. The smallest delay margin (38 ms) is 19× the 2 ms sample time. The 36 plants vary $m_1$ and $l_1$ by ±20 % and $J_m$ from 0.4× to 1.3×, which covers both rig estimates of $J_m$.
+The loop is broken at the motor input. The smallest delay margin (34 ms) is 17× the 2 ms sample time. The 36 plants vary $m_1$ and $l_1$ by ±20 % and $J_m$ from 0.4× to 1.3×.
 
 ![Loop margins](figures/M2_margins.png)
 
@@ -267,20 +283,24 @@ The loop is broken at the motor input. The smallest delay margin (38 ms) is 19×
 
 | Metric | Cascade PID | Pole placement | LQR |
 |---|---|---|---|
-| Caught at | 1.70 s | 1.70 s | 1.70 s |
-| Max arm angle | 114.9° | 91.2° | 91.2° |
-| Push: peak θ1 | 8.9° | 9.6° | **7.1°** |
-| Push: recovery (back within ±2°) | 2.29 s | 3.84 s | **0.79 s** |
-| Push: peak torque / effort | 2.95 N·m / 1.14 N·m·s | 3.01 N·m / 1.26 N·m·s | 2.97 N·m / 1.12 N·m·s |
+| Caught at | 1.75 s | 1.75 s | 1.75 s |
+| Max arm angle | 87.7° | 90.1° | 91.6° |
+| Push: peak θ1 | 9.0° | 9.4° | **8.2°** |
+| Push: recovery (back within ±2°) | 3.57 s | > 4 s ¹ | **0.76 s** |
+| Push: peak torque / effort | 0.92 N·m / 0.33 N·m·s | 1.03 N·m / 0.39 N·m·s | 1.18 N·m / 0.42 N·m·s |
 | Balancing at the end | yes | yes | yes |
+
+¹ θ1 is back near 0 within 0.5 s, but a slow 2–3° sway with the arm lasts until the end of the 12 s run.
+
+With the 250 rpm motor all three controllers stay below $\tau_{max}$ while balancing (0 % of the time at the limit) and the swing-up needs only 0.26–0.41 N·m.
 
 ![Swing-up, catch, balance and push in simulation](figures/M3_swingup_push.png)
 
 **Safety transitions**
 - **E-stop** while balancing: SAFE at once, τ = 0 (`figures/M3_estop.png`).
-- **Soft limit**, tested with the limit set to 30°: SAFE at 0.44 s, motor off.
+- **Soft limit**, tested with the limit set to 30°: SAFE at 0.21 s, motor off.
 
-**Largest push that can be rejected.** Sweeping the 50 ms push strength, every controller falls between 0.0065 and 0.0075 N·m. More aggressive LQR variants and a 20 % higher torque limit moved this by at most one step. The limit is set by the actuator: the pendulum is knocked at ~110°/s, catching it needs more than the 2.5 N·m stall torque, and the back-EMF removes torque as the arm speeds up.
+**Largest push that can be rejected.** Sweeping the 50 ms push strength, PID and LQR survive 0.010 N·m and PP 0.008 N·m. With the 130 rpm motor every controller fell between 0.0065 and 0.0075 N·m, and more aggressive LQR variants or a 20 % higher torque limit moved this by at most one step. The limit is set by the actuator: the new motor has half the stall torque but a quarter of the reflected inertia, so the arm can accelerate about twice as fast ($B_2\tau_{max}$ = 152 rad/s² instead of 80 rad/s²) and has twice the top speed.
 
 ---
 
@@ -314,15 +334,17 @@ The same dashboard can run the simulation instead of the rig (Source = Simulatio
 
 ### 11.1 Swing-up and balance on the rig
 
-All three controllers swing the pendulum up from hanging and balance it until STOP. Balance numbers are taken from 1 s after the catch.
+All three controllers swing the pendulum up from hanging and balance it until STOP (250 rpm motor, 2026-12-18). Balance numbers are taken from 1 s after the catch, before any push.
 
-| Controller (recording) | Caught after START | θ1 rms / max | Arm range | u rms | Time at torque limit |
-|---|---|---|---|---|---|
-| Cascade PID (2026-12-13) | 1.80 s | 1.6° / 4.8° | −5 … +44° | 0.54 N·m | 0.2 % |
-| Pole placement (2026-12-18) | 1.72 s | 4.0° / 11.0° | −23 … +17° | 1.32 N·m | 12.6 % |
-| LQR (2026-12-18) | 1.38 s | 4.7° / 12.3° | −26 … +33° | 1.49 N·m | 17.7 % |
+| Controller (recording) | Caught after START | Balanced | θ1 rms / max | Arm range | u rms | Time at torque limit |
+|---|---|---|---|---|---|---|
+| Cascade PID (14:41) | 1.21 s | 13 s ² | 1.08° / 3.8° | −16 … +28° | 0.16 N·m | 0 % |
+| Pole placement (14:44) | 2.01 s | **31 s, until STOP** | **0.85° / 4.2°** | −22 … +43° | 0.23 N·m | 0.1 % |
+| LQR (14:49) | 1.60 s | **34 s, until STOP** (3 taps near the end) | 2.29° / 11.1° | −36 … +63° | 0.72 N·m | 5.9 % |
 
-The retuned LQR balanced for **27 s without a fall** (2026-12-18 10:54), with the arm within ±33°.
+² The pendulum fell when the motor did not respond to a full-torque command for 0.3 s (§12); a later START in the same recording caught it again and balanced until STOP.
+
+**Old vs new motor.** With the 130 rpm motor on 2026-12-18 the same designs gave θ1 rms 4.0° (PP) and 4.7° (LQR) with the torque at its limit 13–18 % of the time. With the 250 rpm motor: 0.85° and 2.3°, at the limit 0–6 % of the time. The best balance on the old motor was the PID on 2026-12-13 (1.6°). This confirms that the gearbox play, not the controllers, caused the shaking.
 
 ### 11.2 Overlaid simulation vs experiment
 
@@ -332,52 +354,54 @@ The same test (same controller, start from hanging at rest, START at t = 0) was 
 
 | Metric | PID rig / sim | PP rig / sim | LQR rig / sim |
 |---|---|---|---|
-| Catch time | 1.80 / 1.70 s | 1.72 / 1.70 s | 1.38 / 1.70 s |
-| Arm swing before the catch | 71° / 91° | 114° / 91° | 95° / 91° |
-| θ1 rms while balancing | 1.6° / 1.5° | 4.0° / 1.6° | 4.7° / 1.2° |
-| u rms while balancing | 0.54 / 0.26 N·m | 1.32 / 0.29 N·m | 1.49 / 0.28 N·m |
-| Torque step per 20 ms (rms) | 0.32 / 0.29 N·m | 0.86 / 0.30 N·m | 0.97 / 0.32 N·m |
+| Catch time | 1.21 / 1.75 s | 2.01 / 1.75 s | 1.60 / 1.75 s |
+| Arm swing before the catch | 64° / 79° | 80° / 79° | 73° / 79° |
+| θ1 rms while balancing (to 12 s) | 0.93° / 1.36° | 1.19° / 1.54° | 2.33° / 1.25° |
+| u rms while balancing | 0.16 / 0.08 N·m | 0.37 / 0.10 N·m | 0.73 / 0.11 N·m |
+| Torque step per 20 ms (rms) | 0.10 / 0.10 N·m | 0.23 / 0.12 N·m | 0.45 / 0.14 N·m |
 
-**Push on the LQR, rig vs simulation**
+**Push on the PID, rig vs simulation**
 
-![LQR push, rig vs simulation](figures/report_push_lqr.png)
+![PID push, rig vs simulation](figures/report_push_pid.png)
 
-| | Rig (hand push) | Simulation (0.0028 N·m for 0.3 s) |
+| | Rig (hand tap, 14:41 run) | Simulation (0.010 N·m for 50 ms) |
 |---|---|---|
-| Peak θ1 | 22.3° | 19.2° |
-| Back within ±2° | 0.77 s after the 12° crossing | 1.40 s |
-| Peak torque | ≈ 3.8 N·m commanded (limited to 2) | ≈ 3 N·m commanded |
+| Peak θ1 | 23.8° | 23.2° |
+| Back near upright | ≈ 0.55 s after the 12° crossing (then within ±3°) | 0.45 s (within ±2°) |
+| Peak torque | 1.53 N·m commanded (limited to 1.04) | 1.73 N·m commanded |
+
+0.010 N·m is also the largest 50 ms push the simulated PID survives (§9), so this tap was close to the limit.
 
 ### 11.3 Analysis of the differences
 
-1. **The swing-up and the catch match well.** Catch times agree within 0.1 s for PID and PP. For the LQR the rig caught 0.3 s earlier: its swing entered the capture region one half-swing sooner. The arm swing before the catch is within ±25°. The energy pumping is therefore modelled correctly, which depended on the rig identification of Section 4 (Coulomb bearing friction, start voltage, measured back-EMF braking).
-2. **The PID balance matches closely** (θ1 rms 1.6° vs 1.5°, torque steps 0.32 vs 0.29 N·m). The PID has the smallest speed gain ($K_d$ = 1.08) and passes the least encoder noise to the motor.
-3. **PP and LQR wobble 2.5–4× more on the rig than in simulation**, and their torque chatters about 3× more. Three effects are only partly in the model:
-   - *Speed noise.* The speeds are encoder differences. One count is ≈ 1.3 rad/s at 500 Hz, and the $\dot\theta_1$ gain (1.56 / 1.64 vs 1.08 for the PID) turns that noise into torque. The simulation quantises the encoders, but the rig adds mechanical vibration on top.
-   - *Actuator non-linearity.* The L298N + motor needs ≈ 3 V to start and loses ≈ 1.5–2 V across the driver. Near zero torque, each sign change of the command produces a voltage jump. The start-voltage ramp reduced this but did not remove it.
-   - *Rig condition.* The PP and LQR runs were recorded on 2026-12-18. That day the same firmware balanced worse than on 2026-12-13 for every controller (the PID's θ1 rms over the first 10 s of balance rose from 2.2° to 3.1°), which points to mechanical play in the arm hub or the gearbox. The PID overlay is from 2026-12-13.
-4. **The push response agrees in shape.** On both the rig and the model the controller first saturates the torque, then the pendulum returns with one small overshoot. The rig survived a slightly larger lean (22° vs 19°) and recovered faster. A likely reason is that the model's motor is a little weaker than the real one in fast balance moves (the 0.65 $K_e$ braking was fitted on a swing-up), and the hand push is shorter and less uniform than the model's 0.3 s rectangle.
-5. **The disturbance limit is the motor, not the controller** (§9). On the rig a second, harder push on 2026-12-18 asked for 4.4 N·m; the arm ran to 180° and the soft limit switched to SAFE, exactly as designed.
+1. **The swing-up and the catch match well.** The rig caught the pendulum 1.2–2.0 s after START against 1.75 s in the simulation; the difference is about one half-swing, depending on when the swing first enters the capture region. The arm swing before the catch agrees within 15°. The energy pumping is therefore modelled correctly even after the motor change, which depended on the rig identification of Section 4 (Coulomb bearing friction, start voltage, back-EMF braking) and on scaling the motor values with the gear ratio.
+2. **The PID and PP balance match closely.** The rig θ1 rms (0.93°, 1.19°) is even slightly below the simulation's (1.36°, 1.54°), and the PID torque steps are equal (0.10 N·m). The rig's torque is 2–4× larger in rms: the simulated sensor noise is only the encoder quantisation, while the rig adds mechanical vibration.
+3. **The LQR wobbles about 2× more on the rig and its torque chatters 3× more.** It has the largest $\dot\theta_1$ gain of the three (0.604 against $K_d$ = 0.302 and 0.432 for PP), and two effects are only partly in the model:
+   - *Speed noise.* The speeds are encoder differences. One pendulum count over one 2 ms sample is 1.3 rad/s (≈ 0.35 rad/s after the 25 Hz filter), and the $\dot\theta_1$ gain turns that noise into torque.
+   - *Actuator non-linearity.* The L298N + motor needs 1.7–3.6 V to start. Near zero torque, each sign change of the command produces a voltage jump. The start-voltage ramp reduces this but does not remove it.
+4. **The push response agrees in size and shape** (23.8° on the rig vs 23.2° in the model, Figure above). In both, the controller first drives the arm hard (1.5–1.7 N·m commanded, clipped to 1.04), the pendulum swings back with one overshoot of about 15° (rig) and 5° (model), and it is upright again after about 0.5 s. The rig's larger overshoot fits a slightly weaker real motor in fast moves and the play that is left in the coupling.
+5. **The disturbance limit is the motor, not the controller** (§9). In the LQR run at 14:46 a hard push knocked the pendulum past the release angle; the arm ran past 180° and the soft limit switched to SAFE, exactly as designed.
 
-### 11.4 Repeatability (rig, 2026-12-07)
+### 11.4 Repeatability (rig, 250 rpm motor, 2026-12-18)
 
-| Controller | First catch | Knocked over | Caught again | Balancing at end |
+| Controller | Swing-ups | Caught after START | Pushes / taps survived | Ended |
 |---|---|---|---|---|
-| Cascade PID | 1.88 s | once | after 1.9 s | yes |
-| Pole placement | 1.34 s | twice | after 0.4 s; the second time the arm passed 180° → SAFE | no (motor off, as designed) |
-| LQR | 2.30 s | once | after 0.5 s | yes |
+| Cascade PID | 2 | 1.21 s, 1.7 s | 3 taps up to 24° | balancing at STOP |
+| Pole placement | 1 | 2.01 s | – | balancing at STOP |
+| LQR | 3 (one: motor did not start, §12) | 1.57 s, 1.60 s | 3 taps up to 19° | balancing at STOP (14:49); SAFE after a hard push (14:46) |
 
-- Taps that only leaned the pendulum (up to 17–22°) were absorbed by all three controllers.
-- The swing-up caught the pendulum in 1.3–2.3 s in every run recorded on 2026-12-07, 13 and 18, so the catch is repeatable, and after a fall the supervisor swung the pendulum up and caught it again.
+- Every swing-up in which the motor responded caught the pendulum, in 1.2–2.0 s; on the 130 rpm motor the catch took 1.3–2.3 s in every run of 2026-12-07, 13 and 18.
+- After a fall the supervisor switched back to SWING_UP at once. Catching again after a fall was shown on the 130 rpm motor (2026-12-07: PID after 1.9 s, PP after 0.4 s, LQR after 0.5 s); on 2026-12-18 the only fall that was not a hard push came from the motor fault of §12, so the re-swing could not start.
 
 ---
 
 ## 12. Limitations and future work
 
-1. **Speeds are estimated** from the encoder angles. A Kalman filter or observer would lower the speed noise, and with it the chatter of PP and LQR.
-2. **The motor is the main limit.** Its top speed (~8 rad/s) and stall torque (2.5 N·m) bound the catch speed and the largest push that can be rejected. A 250 rpm (34:1) version of the same motor, with half the reflected inertia and less gearbox play, is being fitted; the gains and the swing-up will be re-derived from `params.m` for it.
-3. **After a fall, the swing-up starts from wherever the arm is.** If the arm is already far off centre it can reach the 180° soft limit (→ SAFE). Stronger arm centring at large $\theta_0$ would fix this.
-4. **Hand pushes are not repeatable in strength.** A small spring-loaded striker would standardise the disturbance test.
+1. **Speeds are estimated** from the encoder angles. A Kalman filter or observer would lower the speed noise, and with it the chatter of the LQR.
+2. **The motor is the main limit.** Its stall torque (1.31 N·m) and the back-EMF bound the largest push that can be rejected. The 250 rpm motor values are scaled from the 130 rpm measurements by the gear ratio; a new identification run (`tools/motor_id`) would refine $K_e$ and $J_m$.
+3. **Intermittent motor fault.** In 4 of the 10 recorded runs with the new motor, the arm did not move for a while although the controller commanded up to the full 12 V (the arm encoder stayed constant). Each time the arm was near its home position (θ0 between −4° and 0°). Ordinary stiction would break at full voltage, so a tight spot in the new motor's gearbox or coupling at that angle, or a loose motor wire, is the likely cause; it is still being checked.
+4. **After a fall, the swing-up starts from wherever the arm is.** If the arm is already far off centre it can reach the 180° soft limit (→ SAFE). Stronger arm centring at large $\theta_0$ would fix this.
+5. **Hand pushes are not repeatable in strength.** A small spring-loaded striker would standardise the disturbance test.
 
 ---
 
@@ -385,9 +409,9 @@ The same test (same controller, start from hanging at rest, START at t = 0) was 
 
 - The Milestone 2 balance controllers were combined with an energy-based swing-up in a Stateflow supervisor with a capture region on $\theta_1$ and $\dot\theta_1$, automatic re-swing after a fall, and safety transitions to SAFE.
 - One controller library block runs both in simulation and on the ESP32 at 500 Hz, so what was simulated is what runs on the hardware.
-- All three controllers swing the real pendulum up in 1.4–1.8 s and balance it. The LQR was retuned on the rig against encoder-noise vibration and still meets every requirement with a 67.7° phase margin.
+- The first 130 rpm motor had gearbox play that made every controller shake; with the 250 rpm version of the same motor, and the gains and swing-up re-derived for it from the same design procedure, all three controllers swing the real pendulum up in 1.2–2.0 s and balance it (best: pole placement, θ1 rms 0.85°, 31 s until STOP). All three meet every requirement, with phase margins of 52–76°.
 - A live dashboard with a 3D digital twin, driven by the measured encoder angles, shows the rig and the active state and gives START / STOP / E-STOP.
-- Simulation and experiment agree on the swing-up and the catch. The remaining balance differences are explained by speed-estimation noise, the actuator dead zone and the rig's mechanical condition, and the push limit is set by the motor.
+- Simulation and experiment agree on the swing-up and the catch. The remaining balance differences are explained by speed-estimation noise, the actuator dead zone and the LQR's larger speed gain, and the push limit is set by the motor. A 24° hand tap on the PID matched the simulation within 1°.
 
 ---
 
@@ -416,5 +440,6 @@ The same test (same controller, start from hanging at rest, START at t = 0) was 
 | `furuta_dashboard.m`, `open_dashboard.bat` | dashboard + digital twin |
 | `tools/report_sim_vs_rig.m` | the overlays and tables of §11.2 |
 | `tools/motor_id`, `motor_id_fit.m` | motor identification on the rig |
+| `tools/rig_test/` | hardware check sketch: encoders, motor test, start-voltage ramp |
 | `recordings/` | rig recordings (θ0, θ1, u, mode at 20 ms) |
 | `WIRING.md` | pins, encoder and motor directions |

@@ -2,6 +2,16 @@
 
 Dated history of the MATLAB/Simulink work. Older versions are kept as separate folders (`V1`, `V1.5`, `V2`, `V3`) next to `V4`.
 
+## 2026-12-18 – V5.5: 250 rpm motor
+- Rig 2026-12-18 morning: every controller, the unchanged PID too, balanced worse than on 12-13 (torque at the limit 13–18 % of the time for PP/LQR). The arm had play that could not be tightened out: gearbox play, which the arm encoder (on the motor shaft, before the gearbox) cannot see.
+- Motor replaced by the GA25-370 **250 rpm** (34:1). `params.m`: `p.motor.rpm = 250` (130 = old motor) scales N, Ke, Kt (× 0.52), Jm (× 0.52²) and tau_max (2.0 → 1.04 N·m) from the 130 rpm measurements. I0 0.0251 → 0.0069. Arm encoder 1496 counts/rev.
+- Gains recomputed by the same design (`controllers.m`): PID Kp 6.34 Ki 32.8 Kd 0.302; PP K = [−0.492 −0.253 −5.20 −0.432]; LQR (R = 8/τmax² = 7.40) K = [−0.527 −0.313 −7.12 −0.604]. M2: R1–R5 met, 36/36 plants stable, PM 52 / 58 / 76°.
+- Swing-up retuned (`controllers.m`, rpm 250 block): arm gains and pump limit × I0 ratio (0.28), kE 40, E_ref 0.10·m1·g·l1, pump ±0.41 N·m. Kick 0.26 N·m: a kick scaled with the inertia (0.14 N·m) did not move the new motor on the rig; it keeps the old kick voltage instead.
+- Simulation: all three catch at 1.75 s; largest 50 ms push survived 0.010 N·m (PID, LQR) / 0.008 (PP), was 0.0065–0.0075.
+- Rig 14:30–14:49: catch 1.2–2.0 s; balance θ1 rms PID 1.08°, **PP 0.85° (31 s until STOP)**, LQR 2.29° (chatters, 6 % at the limit). A 24° hand tap on the PID matches a simulated 0.010 N·m push (23°).
+- Open fault: in 4 of 10 runs the arm did not move for a while although up to 12 V was commanded, always near θ0 = 0. Suspect a tight spot in the gearbox/coupling or a loose motor wire.
+- `tools/report_sim_vs_rig.m` now uses the 250 rpm runs and a PID push (`figures/report_push_pid.png`); REPORT.md/.pdf updated. V5.5/ is a frozen copy of this state.
+
 ## 2026-12-12 – V5: less vibration while balancing (TA feedback)
 - Rig recordings (2026-12-07) while balancing: the torque command flipped sign ~27 times/s and jumped ~2 N·m between 20 ms samples (u rms 1.5–1.6 N·m, at the 2 N·m limit 20–25 % of the time) – the vibration the TA saw. Cause: encoder-speed noise (one count = ~1.3 rad/s at 500 Hz) times the speed gains.
 - New `p.hw.fcb` = 15 Hz: extra low-pass on the two speeds, used ONLY in BALANCE (block "speed low-pass (balance)" in the library's balance subsystem, `make_models.m`). The swing-up keeps the 25 Hz speeds (10–18 Hz on all speeds broke the catch).

@@ -1,8 +1,10 @@
-# Furuta Pendulum Project – Full Explanation (M3 submission v1.0)
+# Furuta Pendulum Project – Full Explanation (written for the 130 rpm motor; see the note below for V5.5)
 
 This guide explains the whole project from zero: the physics, the CAD, the motor, every MATLAB file, the Simulink and Stateflow models, the ESP32 hardware-in-the-loop, and every result. The last sections list the assumptions and the questions the TA may ask, with answers.
 
-All numbers are the ones this folder produces (`M1_model.m`, `M2_control.m`, `M3_hybrid.m`) or that were recorded on the rig on 2026-12-07 (`recordings/`). The short version is `README.md`; the dated history of every change is `CHANGELOG.md`.
+All numbers are the ones this folder produced with the first (130 rpm) motor (`M1_model.m`, `M2_control.m`, `M3_hybrid.m`) or that were recorded on the rig on 2026-12-07 (`recordings/`). The short version is `README.md`; the dated history of every change is `CHANGELOG.md`.
+
+> **Motor change, 2026-12-18 (V5.5).** The 130 rpm motor had gearbox play and was replaced by the **250 rpm** version of the same GA25-370 (34:1). The method in this guide is unchanged: same equations, same design procedure, same pole specifications and Bryson weights, same Stateflow supervisor. Only the numbers change, because `params.m` (`p.motor.rpm = 250`) now scales Ke, Kt (× 0.52), Jm (× 0.52²) and τmax (2.0 → 1.04 N·m). The current gains, margins, simulation and rig results are in `REPORT.md` (sections 3, 4, 6, 8, 9 and 11) and `README.md`; where this guide quotes 130 rpm numbers, re-running the scripts gives the 250 rpm ones.
 
 ---
 

@@ -19,7 +19,7 @@
 const int ENA = 27, IN1 = 18, IN2 = 19, ESTOP = 13;
 const int A0P = 32, B0P = 33;          // arm (motor) encoder
 const int A1P = 25, B1P = 26;          // pendulum encoder
-const float CPR0 = 2877, CPR1 = 2400;  // counts per revolution (x4), params.m
+const float CPR0 = 1496, CPR1 = 2400;  // counts per revolution (x4), params.m (arm: 1496 for the 250 rpm motor, 2877 for the 130 rpm one)
 
 // x4 quadrature: Q[prev][new], state = 2*A + B
 const int8_t Q[4][4] = {{0,-1,1,0},{1,0,0,-1},{-1,0,0,1},{0,1,-1,0}};

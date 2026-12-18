@@ -19,7 +19,7 @@ Pins match `params.m` section 5 (`p.hw.pin`) and the built `Furuta_M3_HIL.slx`.
 | **3V3** | Motor encoder **VCC** | 3.3 V supply for the Hall sensors |
 | **VIN** | Pendulum encoder **VCC** | ≈5 V from USB (encoder needs 5–24 V) |
 | **GND** (both) | L298N GND, both encoder GNDs, e-stop | common ground |
-| USB-C | Laptop | power + serial 115200 to the dashboard (COM4) |
+| USB-C | Laptop | power + serial 115200 to the dashboard (COM11 on our laptop; check Device Manager) |
 
 Not used (leave free): D12, D2, D15, D5, D0 (boot pins), TX0/RX0 (USB serial), D34/D35/VP/VN (input-only, no pull-up).
 
@@ -86,7 +86,7 @@ the motor power, whatever the software does.
 
 ## 6. First power-up checks
 
-1. 12 V OFF, USB in. Dashboard → Source ESP32, port COM4 → STOP → mode IDLE.
+1. 12 V OFF, USB in. Dashboard → Source ESP32, port COM11 (or whatever Device Manager shows) → STOP → mode IDLE.
 2. Turn the arm by hand counter-clockwise (seen from above): θ0 must go **+**. Lift the pendulum toward upright: θ1 must go to **0**.
    Wrong sign → flip `dir0` / `dir1` in `params.m`, run `make_models('M3')`, rebuild.
 3. Reset the ESP32 with the pendulum **hanging at rest** (θ1 starts at π).
