@@ -65,7 +65,7 @@ twin = makeTwin(axT, p);
 right = uigridlayout(g, [3 1]);  right.Layout.Row = 2;  right.Layout.Column = 2;
 [ax1, ln1] = strip(right, '\theta_1 pendulum [deg]  (0 = upright)', [-200 200]);
 [ax0, ln0] = strip(right, '\theta_0 arm [deg]', [-200 200]);
-[axU, lnU] = strip(right, 'u = torque command [N\cdotm]', [-0.6 0.6]);
+[axU, lnU] = strip(right, 'u = torque command [N\cdotm]', [-1.1 1.1]);   % tau_max = 1.04 N.m (250 rpm motor)
 xlabel(axU, 't [s]');
 
 %% ---- buttons --------------------------------------------------------------
