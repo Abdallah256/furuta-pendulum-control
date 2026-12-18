@@ -122,6 +122,18 @@ c.sup.catch_rate = 4;                      % catch only if |theta1'| < 4 rad/s (
 c.sup.arm_limit  = deg2rad(180);           % soft limit: arm beyond +-180 deg -> SAFE (motor off)
 c.sup.kick_tau   = 0.5;                    % a hanging pendulum at rest has no swing to pump:
 c.sup.kick_time  = 0.2;                    % push the arm with 0.5 N.m for 0.2 s to start it
+% The values above were tuned on the 130 rpm motor (I0 = 0.0251).
+if p.motor.rpm == 250
+    % 250 rpm motor (2026-12-18): the rotor (I0, b_m) scales with N^2, so the arm torques are scaled by
+    % s = I0/0.0251 = 0.28. The pump was then retuned in Furuta_M3_Sim (s*kE stalled 26 deg short of upright):
+    % kE 40 + E_ref 0.10 caught 4 of 5 plants (Jm x0.6/1/1.5, Ke x0.8/1.2), arm within 142 deg.
+    s = p.I0/0.0251;
+    c.sup.kp0 = s*c.sup.kp0;  c.sup.kd = s*c.sup.kd;
+    % the kick must beat the start voltage, which does not scale: keep the old kick VOLTAGE (0.5 N.m = 2.4 V + V0).
+    % (s*0.5 = 0.14 N.m = 1.3 V + V0: rig 2026-12-18 14:07, the motor beeped and did not move.)
+    c.sup.kick_tau = 0.5*p.motor.Kt/1.39;
+    c.sup.tau_swing = 0.41;   c.sup.kE = 40;           c.sup.E_ref = 0.10*c.sup.mgl;
+end
 % (0.015 N.m / 0.1 s on the rig was 0.12 V + V0 = 2.9 V, below the motor's breakaway: nothing moved.
 %  0.5 N.m = 2.4 V, + V0 on the rig.)
 end

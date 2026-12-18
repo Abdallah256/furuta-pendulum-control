@@ -15,7 +15,8 @@ p_motor = min(real(eig(A)));             % -12 rad/s: the arm speed, braked by t
 
 %% 0) Control requirements (step 2 of the standard design procedure)
 % Test: pendulum released 10 deg from upright, and a tap on the pendulum.
-c.req.Ts_max   = 1.0;       % R1: theta1 settles (2% band) in less than 1 s
+c.req.Ts_max   = 1.3;       % R1: theta1 settles (2% band) in less than 1.3 s (was 1 s; relaxed 2026-12-18 so the
+                            %     LQR can use smaller gains: on the rig its vibration, not speed, was the problem)
 c.req.zeta_min = 0.7;       % R2: dominant closed-loop poles damped, zeta >= 0.7
 c.req.PM_min   = 45;        % R3: phase margin >= 45 deg (loop broken at the motor input)
 c.req.tau_max  = p.tau_max; % R4: |tau| <= 2.0 N.m (brief saturation allowed)
@@ -69,17 +70,19 @@ c.pp.poles = [-5+5j, -5-5j, -15, p_motor];
 c.pp.K = place(A, B, c.pp.poles);
 
 %% 3) LQR (Bryson's rule: weight = 1 / (largest acceptable value)^2)
-th0_max = deg2rad(20);                     % arm may move up to 20 deg
+th0_max = deg2rad(40);                     % arm may move up to 40 deg (was 20: a loose arm weight lowers every gain)
 th1_max = deg2rad(10);                     % pendulum may lean up to 10 deg
 w1_max  = deg2rad(100);                    % pendulum may turn at up to 100 deg/s
 % Without the speed weight the LQR is faster but goes unstable if l1 is 20 % longer
 % than in the CAD (M2_control.m section 9); this weight makes it robust.
 % (With the measured motor, 15 deg / 200 deg/s left only 27 of the 36 plants stable.)
 c.lqr.Q = diag([1/th0_max^2, 0, 1/th1_max^2, 1/w1_max^2]);
-c.lqr.R = 4/p.tau_max^2;                   % torque is 4x more "expensive" than Bryson's rule (tau_max).
-                                           % Same slow poles (-6.2 +- 4.1j, -10), but the very fast pole -48 -> -28:
-                                           % smaller speed gains, so less encoder noise reaches the motor (the rig
-                                           % vibrated with R = 1/tau_max^2). x6 / x8 missed the 1 s settling (1.01 / 1.04 s).
+c.lqr.R = 8/p.tau_max^2;                   % torque is 8x more "expensive" than Bryson's rule (tau_max).
+                                           % 2026-12-18: on the rig the LQR vibrated most (theta1 3.6 deg rms vs PID 1.5);
+                                           % vibration ranks with the theta1' gain (PID 1.08, PP 1.56, LQR 2.33), because
+                                           % the speed is a noisy encoder difference. R x8 + arm 40 deg: theta1' gain 1.64,
+                                           % torque chatter -34 % in Furuta_M3_Sim, catch and push unchanged; costs settling
+                                           % ~1.27 s (hence R1 = 1.3 s).
 c.lqr.K = lqr(A, B, c.lqr.Q, c.lqr.R);
 c.lqr.poles = eig(A - B*c.lqr.K).';
 
@@ -119,6 +122,18 @@ c.sup.catch_rate = 4;                      % catch only if |theta1'| < 4 rad/s (
 c.sup.arm_limit  = deg2rad(180);           % soft limit: arm beyond +-180 deg -> SAFE (motor off)
 c.sup.kick_tau   = 0.5;                    % a hanging pendulum at rest has no swing to pump:
 c.sup.kick_time  = 0.2;                    % push the arm with 0.5 N.m for 0.2 s to start it
+% The values above were tuned on the 130 rpm motor (I0 = 0.0251).
+if p.motor.rpm == 250
+    % 250 rpm motor (2026-12-18): the rotor (I0, b_m) scales with N^2, so the arm torques are scaled by
+    % s = I0/0.0251 = 0.28. The pump was then retuned in Furuta_M3_Sim (s*kE stalled 26 deg short of upright):
+    % kE 40 + E_ref 0.10 caught 4 of 5 plants (Jm x0.6/1/1.5, Ke x0.8/1.2), arm within 142 deg.
+    s = p.I0/0.0251;
+    c.sup.kp0 = s*c.sup.kp0;  c.sup.kd = s*c.sup.kd;
+    % the kick must beat the start voltage, which does not scale: keep the old kick VOLTAGE (0.5 N.m = 2.4 V + V0).
+    % (s*0.5 = 0.14 N.m = 1.3 V + V0: rig 2026-12-18 14:07, the motor beeped and did not move.)
+    c.sup.kick_tau = 0.5*p.motor.Kt/1.39;
+    c.sup.tau_swing = 0.41;   c.sup.kE = 40;           c.sup.E_ref = 0.10*c.sup.mgl;
+end
 % (0.015 N.m / 0.1 s on the rig was 0.12 V + V0 = 2.9 V, below the motor's breakaway: nothing moved.
 %  0.5 N.m = 2.4 V, + V0 on the rig.)
 end

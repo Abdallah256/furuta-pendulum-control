@@ -62,13 +62,19 @@ p.tau_max = 2.0;                          % torque limit we allow the controller
 % The back-EMF term b_m = Kt*Ke/R acts like friction on the arm.
 % The winding inductance is not in the datasheet; for a motor this size L/R is
 % typically under 1 ms (much faster than the pendulum), so it is neglected.
-p.motor.N  = 34*250/130;          % gear ratio (~65: the 250 rpm version's 34, x250/130) [-]
+p.motor.rpm = 250;                % FITTED MOTOR: 250 (GA25-370 12V 250RPM, since 2026-12-18) or 130 (the old one,
+                                  % all numbers above/below were measured on it; it had play in the gearbox).
+N130 = 34*250/130;                % the 130 rpm version's gear ratio (the 250 rpm one has 34, same motor)
+p.motor.N  = 34*250/p.motor.rpm;  % gear ratio [-]
+r = p.motor.N/N130;               % shortcut: the 250 rpm values are the 130 rpm ones scaled by the gear ratio
+                                  % (Ke, Kt x r; Jm x r^2). Re-measure with motor_id.ino / motor_id_fit.m.
+p.tau_max = 2.0*r;                % torque limit scales with Kt: 80 % of stall (2.0 N.m -> 1.04 N.m)
 p.motor.V  = 12;                  % supply voltage = driver limit              [V]
 p.motor.R  = 6.6;                 % winding resistance (multimeter)            [Ohm]
-p.motor.Ke = 1.39;                % back-EMF constant at the output shaft      [V.s/rad]
+p.motor.Ke = 1.39*r;              % back-EMF constant at the output shaft      [V.s/rad]
 p.motor.Kt = p.motor.Ke;          % torque constant = Ke in SI units           [N.m/A]
 p.motor.b  = p.motor.Kt*p.motor.Ke/p.motor.R;   % back-EMF damping on the arm = 0.29 [N.m.s/rad]
-p.motor.Jm = 2.5e-2;              % rotor inertia at the output shaft [kg.m^2]. Fitted on the rig run of
+p.motor.Jm = 2.5e-2*r^2;          % rotor inertia at the output shaft [kg.m^2]. Fitted on the rig run of
                                   % 2026-12-07 (run17): arm acceleration vs torque command and arm speed while
                                   % swinging, th0'' = 39.4*u - 9.4*th0' (R^2 0.84) -> I0 = 0.025, b_m = 0.24.
                                   % (The step test's time constant, 0.017-0.052 s, gave only 1.0e-2.)
