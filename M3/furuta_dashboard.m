@@ -39,7 +39,8 @@ bar = uigridlayout(g, [1 11], 'ColumnWidth', {90, 120, 80, 120, 90, 90, 90, 90, 
 bar.Layout.Column = [1 2];
 uilabel(bar, 'Text', 'Source', 'HorizontalAlignment', 'right');
 ddSrc  = uidropdown(bar, 'Items', {'Simulation', 'ESP32'});
-efPort = uieditfield(bar, 'Value', 'COM4', 'Tooltip', 'Serial port of the ESP32');
+ports = serialportlist("available"); if isempty(ports) || any(ports == "COM4"), ports = "COM4"; end   % the board moves port when replugged
+efPort = uieditfield(bar, 'Value', char(ports(1)), 'Tooltip', 'Serial port of the ESP32');
 ddCtrl = uidropdown(bar, 'Items', {'1  PID', '2  Pole placement', '3  LQR'}, 'Value', '3  LQR', ...
                     'ValueChangedFcn', @(~, ~) sendCommand());
 uibutton(bar, 'Text', 'START', 'BackgroundColor', [0.2 0.65 0.3], 'FontColor', 'w', 'FontWeight', 'bold', ...

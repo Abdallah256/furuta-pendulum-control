@@ -5,6 +5,8 @@ Rotary inverted pendulum (Furuta), modelled from our own CAD, controlled by thre
 on the real rig with the same controller block on an ESP32 (hardware in the loop).
 
 All numbers below are from this folder: re-running the scripts gives them again.
+**Milestone 3 report:** `REPORT.pdf` (source `REPORT.md`; rebuild the PDF with `tools/md2html.mjs`, which needs the npm packages katex and markdown-it, then print the HTML).
+
 The day-by-day history of the tuning and the rig runs is in `CHANGELOG.md`; the wiring is in `WIRING.md`.
 
 ## How to run
