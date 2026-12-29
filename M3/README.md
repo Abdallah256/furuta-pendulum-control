@@ -7,7 +7,7 @@ on the real rig with the same controller block on an ESP32 (hardware in the loop
 All numbers below are from this folder: re-running the scripts gives them again.
 The day-by-day history of the tuning and the rig runs is in `CHANGELOG.md`; the wiring is in `WIRING.md`.
 
-**Milestone 3 report:** `REPORT.pdf` (source `REPORT.md`; rebuild the PDF with `tools/md2html.mjs`, which needs the npm packages katex and markdown-it, then print the HTML).
+**Milestone 3 report:** [REPORT.pdf](REPORT.pdf)
 
 ## How to run
 
