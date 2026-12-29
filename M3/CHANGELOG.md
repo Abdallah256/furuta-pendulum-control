@@ -142,13 +142,11 @@ Dated history of the MATLAB/Simulink work. Older versions are kept as separate f
 - Added what Phases 1–2 ask for: eigenvalues of the hanging equilibrium, control requirements (`c.req`), gain/phase/delay margins, a tap (disturbance) test, all section 4.7 metrics, a requirements check and a 36-plant robustness check.
 - LQR got a pendulum-speed weight (200°/s), which makes it robust to a 20 % longer pendulum.
 - Motor/gearbox constants and friction documented in `params.m`; aluminium pendulum rod and metal shaft coupling confirmed.
-- References section added to `EXPLANATION`; clean `Submission_M1_M2` folder and zip created.
 
 ## 2026-11-17 – V2: plant from our CAD
 - Plant parameters taken from the team's SolidWorks export (`body.urdf`), corrected into `cad/furuta.urdf` (joints, tree, pivot location, materials: PLA arm, aluminium rod).
 - Simscape plant built from the CAD meshes, inertias and joint frames; Milestone 1 validation against our Lagrange equations (0.14°, 8e-6 rad with an ideal rod).
 - Swing-up demo (`swingup_controller.m`, `Furuta_SwingUp.slx`).
-- `EXPLANATION`, `PRESENTATION_GUIDE` and `HOW_TO_BUILD_M1_M2` written.
 
 ## 2026-11-17 – V1.5: simplified version
 - Same theory as V1 in a few short files, so it can be explained in the presentation. PID on θ1 only. Placeholder parameters.
